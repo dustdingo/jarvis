@@ -54,18 +54,11 @@ async function isSchoolDay(day: string) {
 
 async function handle(intentName: string, intent: any): Promise<Response> {
   switch (intentName) {
-    case "AddShoppingIntent":
     case "AddTodoIntent": {
       const item = slot(intent, "item");
-      if (!item) return say("What should I add?", false, "Say, add milk to the shopping list.");
-      const list = intentName === "AddShoppingIntent" ? "shopping" : "todo";
-      await db.from("jarvis_items").insert({ list, title: item.charAt(0).toUpperCase() + item.slice(1) });
-      return say(`Added ${item} to the ${list === "shopping" ? "shopping list" : "family to-do list"}.`);
-    }
-    case "ShoppingListIntent": {
-      const { data } = await db.from("jarvis_items").select("title").eq("list", "shopping").eq("done", false).order("created_at");
-      const items = (data ?? []).map((x: any) => x.title);
-      return say(items.length ? `The shopping list has ${list(items)}.` : "The shopping list is empty.");
+      if (!item) return say("What should I add?", false, "Say, add call the plumber to the to do list.");
+      await db.from("jarvis_items").insert({ list: "todo", title: item.charAt(0).toUpperCase() + item.slice(1) });
+      return say(`Added ${item} to the family to-do list.`);
     }
     case "SetLunchIntent": {
       const kidName = slot(intent, "kid").toLowerCase(), choiceRaw = slot(intent, "choice").toLowerCase();
@@ -122,13 +115,13 @@ async function handle(intentName: string, intent: any): Promise<Response> {
       return say(`Added. ${n} days until ${title}.`);
     }
     case "AMAZON.HelpIntent":
-      return say("You can say, add milk to the shopping list. Lily is buying lunch Friday. Who's buying lunch tomorrow. Or, what's going on today. What would you like?", false, "What would you like?");
+      return say("You can say, Lily is buying lunch Friday. Add call the plumber to the to do list. Who's buying lunch tomorrow. Or, what's going on today. What would you like?", false, "What would you like?");
     case "AMAZON.StopIntent":
     case "AMAZON.CancelIntent":
     case "AMAZON.NavigateHomeIntent":
       return say("Okay.");
     default:
-      return say("Sorry, I didn't catch that. Try, add milk to the shopping list, or, who's buying lunch tomorrow.", false, "What would you like?");
+      return say("Sorry, I didn't catch that. Try, who's buying lunch tomorrow, or, what's going on today.", false, "What would you like?");
   }
 }
 
@@ -146,7 +139,7 @@ Deno.serve(async (req) => {
 
   const type = body?.request?.type;
   console.log("alexa", type, body?.request?.intent?.name ?? "", JSON.stringify(body?.request?.intent?.slots ?? {}));
-  if (type === "LaunchRequest") return say("Jarvis here. What do you need?", false, "You can say, add milk to the shopping list, or, who's buying lunch tomorrow.");
+  if (type === "LaunchRequest") return say("Jarvis here. What do you need?", false, "You can say, who's buying lunch tomorrow, or, what's going on today.");
   if (type === "SessionEndedRequest") return new Response(JSON.stringify({ version: "1.0", response: {} }), { headers: { "Content-Type": "application/json" } });
   if (type === "IntentRequest") {
     try { return await handle(body.request.intent?.name, body.request.intent); }

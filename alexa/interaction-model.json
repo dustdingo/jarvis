@@ -3,54 +3,58 @@
     "languageModel": {
       "invocationName": "family jarvis",
       "intents": [
-        { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": [] },
-        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
-        { "name": "AMAZON.FallbackIntent", "samples": [] },
         {
-          "name": "AddShoppingIntent",
-          "slots": [{ "name": "item", "type": "AMAZON.SearchQuery" }],
-          "samples": [
-            "add {item} to the shopping list",
-            "add {item} to shopping",
-            "add {item} to the grocery list",
-            "put {item} on the shopping list",
-            "put {item} on the grocery list",
-            "we need {item}",
-            "we're out of {item}",
-            "we are out of {item}"
-          ]
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
         },
         {
           "name": "AddTodoIntent",
-          "slots": [{ "name": "item", "type": "AMAZON.SearchQuery" }],
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
           "samples": [
             "add a to do {item}",
             "add to do {item}",
             "add {item} to the to do list",
             "add {item} to the family to do list",
             "put {item} on the to do list",
-            "remind us to {item}",
             "add a task {item}"
-          ]
-        },
-        {
-          "name": "ShoppingListIntent",
-          "slots": [],
-          "samples": [
-            "what's on the shopping list",
-            "what is on the shopping list",
-            "read the shopping list",
-            "what do we need from the store"
           ]
         },
         {
           "name": "SetLunchIntent",
           "slots": [
-            { "name": "kid", "type": "KID" },
-            { "name": "choice", "type": "LUNCH_CHOICE" },
-            { "name": "date", "type": "AMAZON.DATE" }
+            {
+              "name": "kid",
+              "type": "KID"
+            },
+            {
+              "name": "choice",
+              "type": "LUNCH_CHOICE"
+            },
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
           ],
           "samples": [
             "{kid} is {choice} lunch {date}",
@@ -64,7 +68,12 @@
         },
         {
           "name": "LunchQueryIntent",
-          "slots": [{ "name": "date", "type": "AMAZON.DATE" }],
+          "slots": [
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
+          ],
           "samples": [
             "who's buying lunch {date}",
             "who is buying lunch {date}",
@@ -81,7 +90,12 @@
         },
         {
           "name": "HairQueryIntent",
-          "slots": [{ "name": "date", "type": "AMAZON.DATE" }],
+          "slots": [
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
+          ],
           "samples": [
             "is it a hair up day {date}",
             "is it a hair up day",
@@ -92,7 +106,12 @@
         },
         {
           "name": "TodayIntent",
-          "slots": [{ "name": "date", "type": "AMAZON.DATE" }],
+          "slots": [
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
+          ],
           "samples": [
             "what's going on {date}",
             "what is going on {date}",
@@ -106,8 +125,14 @@
         {
           "name": "CountdownIntent",
           "slots": [
-            { "name": "event", "type": "EVENT_NAME" },
-            { "name": "date", "type": "AMAZON.DATE" }
+            {
+              "name": "event",
+              "type": "EVENT_NAME"
+            },
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
           ],
           "samples": [
             "count down to {event} on {date}",
@@ -122,29 +147,101 @@
         {
           "name": "KID",
           "values": [
-            { "name": { "value": "Zelda" } },
-            { "name": { "value": "Lily", "synonyms": ["Lilly", "Lil"] } },
-            { "name": { "value": "Titus", "synonyms": ["Ty"] } }
+            {
+              "name": {
+                "value": "Zelda"
+              }
+            },
+            {
+              "name": {
+                "value": "Lily",
+                "synonyms": [
+                  "Lilly",
+                  "Lil"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "Titus",
+                "synonyms": [
+                  "Ty"
+                ]
+              }
+            }
           ]
         },
         {
           "name": "LUNCH_CHOICE",
           "values": [
-            { "name": { "value": "buying", "synonyms": ["getting", "buy", "get", "having school", "eating school"] } },
-            { "name": { "value": "packing", "synonyms": ["bringing", "pack", "bring", "taking"] } }
+            {
+              "name": {
+                "value": "buying",
+                "synonyms": [
+                  "getting",
+                  "buy",
+                  "get",
+                  "having school",
+                  "eating school"
+                ]
+              }
+            },
+            {
+              "name": {
+                "value": "packing",
+                "synonyms": [
+                  "bringing",
+                  "pack",
+                  "bring",
+                  "taking"
+                ]
+              }
+            }
           ]
         },
         {
           "name": "EVENT_NAME",
           "values": [
-            { "name": { "value": "Disney" } },
-            { "name": { "value": "the beach trip" } },
-            { "name": { "value": "Christmas" } },
-            { "name": { "value": "spring break" } },
-            { "name": { "value": "Grandma's visit" } },
-            { "name": { "value": "the last day of school" } },
-            { "name": { "value": "summer vacation" } },
-            { "name": { "value": "the camping trip" } }
+            {
+              "name": {
+                "value": "Disney"
+              }
+            },
+            {
+              "name": {
+                "value": "the beach trip"
+              }
+            },
+            {
+              "name": {
+                "value": "Christmas"
+              }
+            },
+            {
+              "name": {
+                "value": "spring break"
+              }
+            },
+            {
+              "name": {
+                "value": "Grandma's visit"
+              }
+            },
+            {
+              "name": {
+                "value": "the last day of school"
+              }
+            },
+            {
+              "name": {
+                "value": "summer vacation"
+              }
+            },
+            {
+              "name": {
+                "value": "the camping trip"
+              }
+            }
           ]
         }
       ]

@@ -449,7 +449,7 @@
     });
     if (!cdBody.length) cdBody.push(h("div", { cls: "empty", text: "No countdowns yet." }));
     cdBody.push(h("div", { cls: "add" }, [tIn, dIn, h("button", { text: "Add", onclick: function () { addCountdown(tIn, dIn); } })]));
-    return h("div", { cls: "grid3" }, [listCard("todo", "Family to-dos", "Add a to-do"), listCard("shopping", "Shopping", "Add to the list"), card("Countdowns", cdBody)]);
+    return h("div", { cls: "grid2" }, [listCard("todo", "Family to-dos", "Add a to-do"), card("Countdowns", cdBody)]);
   }
 
   var choreFrame = null;
