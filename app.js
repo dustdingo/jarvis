@@ -164,7 +164,7 @@
     if (!S.code) return;
     if (!S.wx) { el.appendChild(h("div", { cls: "wx-sum", text: S.wxErr || "" })); return; }
     var c = S.wx.current, d = S.wx.daily, hi = d.temperature_2m_max[0];
-    el.className = hi < 50 ? "cold" : hi < 70 ? "mild" : hi < 85 ? "warm" : "hot";
+    el.className = hi < 65 ? "cold" : hi < 85 ? "warm" : "hot";
     el.appendChild(h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }));
     el.appendChild(h("div", { cls: "wx-side" }, [
       h("div", { cls: "wx-sum", text: wxSummary(S.wx) }),

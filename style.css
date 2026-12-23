@@ -39,10 +39,9 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 #tabs button.on { color: var(--ink); background: #151a20; }
 #wx { flex: none; display: flex; align-items: center; gap: 14px; text-align: right; border-radius: var(--radius); padding: 10px 16px; border: 2px solid var(--line); background: var(--card); }
 #wx:empty { display: none; }
-#wx.cold { border-color: #1f3a57; background: #07111c; } #wx.cold .wx-temp { color: #8cc4f5; }
-#wx.mild { border-color: #23413a; background: #07120f; } #wx.mild .wx-temp { color: #8fd8c0; }
-#wx.warm { border-color: #57391b; background: #170e05; } #wx.warm .wx-temp { color: #f2b06a; }
-#wx.hot  { border-color: #5a2a1c; background: #190905; } #wx.hot .wx-temp  { color: #f48e6c; }
+#wx.cold { border-color: #2f6fb0; background: #0a1e33; } #wx.cold .wx-temp { color: #9fd0ff; }
+#wx.warm { border-color: #c77a25; background: #2a1705; } #wx.warm .wx-temp { color: #ffbe73; }
+#wx.hot  { border-color: #c9472a; background: #2e0f07; } #wx.hot .wx-temp  { color: #ff9a78; }
 .wx-temp { font-size: 46px; font-weight: 700; line-height: 1; order: 2; }
 .wx-side { order: 1; }
 .wx-sum { font-size: 19px; font-weight: 700; }
