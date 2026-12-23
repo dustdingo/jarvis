@@ -113,6 +113,8 @@ table.month tr.wk td { border-top: 2px solid #2a3038; }
 .add input { flex: 1 1 160px; min-width: 0; background: #07080a; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; outline: none; font-size: 19px; font-weight: 600; }
 .add input:focus { border-color: #34404c; }
 .add button { padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line); color: var(--ink-2); font-weight: 700; }
+.add button.mic { border-color: #2f6fb0; color: #9fd0ff; }
+.add button.mic.on { background: #0a1e33; border-color: #9fd0ff; color: #fff; }
 
 /* Today: alerts and the school-morning timer sit above the columns */
 .stack { display: flex; flex-direction: column; gap: var(--gap); }

@@ -426,6 +426,25 @@
     return card("Lunch, next six weeks", [h("div", { cls: "muted", style: "margin-bottom:8px;font-size:15px", text: "Everyone packs unless marked Buying. Tap to switch." }), h("table", { cls: "month" }, [head].concat(rows))]);
   }
 
+  // Voice entry: tap, speak, and the words are added. Uses the browser's own speech recognition
+  // (Chrome on Android, Safari on iPhone). Hidden where the browser has none.
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function micButton(onText) {
+    if (!SR) return null;
+    var btn = h("button", { cls: "mic", "aria-label": "Speak", text: "Speak" });
+    var rec = null;
+    btn.addEventListener("click", function () {
+      if (rec) { rec.stop(); return; }
+      rec = new SR();
+      rec.lang = "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+      btn.classList.add("on"); btn.textContent = "Listening\u2026";
+      rec.onresult = function (e) { var t = (e.results[0][0].transcript || "").trim(); if (t) onText(t.charAt(0).toUpperCase() + t.slice(1)); };
+      rec.onend = rec.onerror = function () { rec = null; btn.classList.remove("on"); btn.textContent = "Speak"; };
+      try { rec.start(); } catch (err) { rec = null; btn.classList.remove("on"); btn.textContent = "Speak"; }
+    });
+    return btn;
+  }
+
   function listCard(list, title, placeholder) {
     var items = ((S.data && S.data.items) || []).filter(function (x) { return x.list === list; });
     var input = h("input", { type: "text", placeholder: placeholder, enterkeyhint: "done", maxlength: "200", onkeydown: function (e) { if (e.key === "Enter") addItem(list, input); } });
@@ -436,7 +455,8 @@
         h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeItem(it); } })
       ]);
     }) : [h("div", { cls: "empty", text: "Nothing here." })];
-    body.push(h("div", { cls: "add" }, [input, h("button", { text: "Add", onclick: function () { addItem(list, input); } })]));
+    body.push(h("div", { cls: "add" }, [input, h("button", { text: "Add", onclick: function () { addItem(list, input); } }),
+      micButton(function (t) { input.value = t; addItem(list, input); })]));
     return card(title, body);
   }
 
