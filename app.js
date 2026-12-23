@@ -10,7 +10,7 @@
   var WHO_COLOR = { adam: "var(--adam)", hannah: "var(--hannah)" };
   var KID_IMG = { Zelda: "img/zelda.jpg", Lily: "img/lily.jpg", Titus: "img/titus.jpg" };
   var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["plan", "Plan"], ["chores", "Chores"]];
-  var SUBTABS = [["lunch", "Lunch"], ["lists", "Lists"]];
+  var SUBTABS = [["lunch", "Lunch and coming up"], ["lists", "Add by hand"]];
 
   var S = {
     code: localStorage.getItem(CODE_KEY) || "",
@@ -617,8 +617,27 @@
     }
     return h("div", { cls: "lgrid" }, [
       card("Lunch, next five weeks", [pick, h("table", { cls: "month" + (ed ? " editing" : "") }, [head].concat(rows))]),
-      foodCard()
+      h("div", { cls: "col" }, [comingUpCard(), foodCard()])
     ]);
+  }
+  // Everything added for the days ahead (mostly by Hannah's Claude), so it can be checked and removed.
+  var KIND_LABEL = { special: "Special day", forget: "Don't forget", after: "After school", event: "Event" };
+  function comingUpCard() {
+    var kids = (S.data && S.data.kids) || [], t = today(), until = addDays(t, 30);
+    var who = function (id) { var k = kids.filter(function (x) { return x.id === id; })[0]; return k ? k.name : "Everyone"; };
+    var notes = ((S.data && S.data.notes) || []).filter(function (n) { return !n.day || ((n.end_day || n.day) >= t && n.day <= until); })
+      .sort(function (a, b) { return (a.day || "0").localeCompare(b.day || "0"); });
+    var body = notes.map(function (n) {
+      var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];
+      var when = n.day ? shortDate(n.day) + (n.end_day ? " to " + shortDate(n.end_day) : "") : noteWhen(n);
+      return h("div", { cls: "item" }, [
+        h("div", { style: "flex:1" }, [h("div", { cls: "tt" }, [h("span", { cls: "kl", text: KIND_LABEL[n.kind] + ": " }), noteText(n)]),
+          h("div", { cls: "dim" }, [h("span", { style: k ? "color:" + KID_COLOR[k.name] : "", text: who(n.kid_id) }), ". " + when + (n.source ? ". " + n.source : "")])]),
+        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+      ]);
+    });
+    if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing yet. Ask Claude to add things from a newsletter or bulletin, or use Add by hand." }));
+    return card("Coming up", body);
   }
   function setFood(kid, food, likes) { rpc("jarvis_food_set", { p_code: S.code, p_kid: kid, p_food: food, p_likes: likes }).then(loadData, loadData); }
   function removeFood(f) { S.data.food = S.data.food.filter(function (x) { return x !== f; }); render(); rpc("jarvis_food_remove", { p_code: S.code, p_id: f.id }).then(loadData, loadData); }

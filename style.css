@@ -308,3 +308,10 @@ table.month.editing td.lc .pill { border-width: 2px; color: var(--ink); }
 .verse-wide { padding: 14px 22px; }
 .verse-wide .vtext { font-size: 25px; font-weight: 700; } .verse-wide .vref { font-size: 21px; margin-left: 8px; }
 @media (max-width: 860px) { .kidm .lw { font-size: 19px; padding: 8px 14px; min-width: 0; } }
+
+/* Lunch word: one size for both, and Packing in red because it means a lunch to make */
+.lw { min-width: 118px; text-align: center; }
+.kidm .lw { width: 156px; min-width: 0; }
+.kidm .lw:not(.buy) { color: #ff8a7a; background: #2a0f0c; border-color: #6a2a22; }
+.kl { color: var(--ink-3); }
+@media (max-width: 860px) { .kidm .lw { width: 112px; } }

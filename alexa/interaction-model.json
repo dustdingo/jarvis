@@ -1,7 +1,7 @@
 {
   "interactionModel": {
     "languageModel": {
-      "invocationName": "jarvis erickson",
+      "invocationName": "erickson smarthome",
       "intents": [
         {
           "name": "AMAZON.CancelIntent",
@@ -141,6 +141,37 @@
             "add countdown {event} on {date}",
             "{event} is on {date}"
           ]
+        },
+        {
+          "name": "RememberIntent",
+          "slots": [
+            {
+              "name": "kid",
+              "type": "KID"
+            },
+            {
+              "name": "thing",
+              "type": "THING"
+            },
+            {
+              "name": "date",
+              "type": "AMAZON.DATE"
+            }
+          ],
+          "samples": [
+            "remind {kid} to bring {thing} {date}",
+            "remind {kid} to bring {thing}",
+            "{kid} needs {thing} {date}",
+            "{kid} needs {thing}",
+            "{kid} needs to bring {thing} {date}",
+            "{kid} needs to bring {thing}",
+            "{kid} has to bring {thing} {date}",
+            "don't forget {thing} {date}",
+            "don't forget {kid} needs {thing} {date}",
+            "remember {thing} {date}",
+            "remember {kid} needs {thing} {date}",
+            "add a reminder for {kid} to bring {thing} {date}"
+          ]
         }
       ],
       "types": [
@@ -240,6 +271,121 @@
             {
               "name": {
                 "value": "the camping trip"
+              }
+            }
+          ]
+        },
+        {
+          "name": "THING",
+          "values": [
+            {
+              "name": {
+                "value": "gym clothes"
+              }
+            },
+            {
+              "name": {
+                "value": "library book"
+              }
+            },
+            {
+              "name": {
+                "value": "permission slip"
+              }
+            },
+            {
+              "name": {
+                "value": "violin"
+              }
+            },
+            {
+              "name": {
+                "value": "water bottle"
+              }
+            },
+            {
+              "name": {
+                "value": "snack"
+              }
+            },
+            {
+              "name": {
+                "value": "lunch money"
+              }
+            },
+            {
+              "name": {
+                "value": "book fair money"
+              }
+            },
+            {
+              "name": {
+                "value": "show and tell"
+              }
+            },
+            {
+              "name": {
+                "value": "homework"
+              }
+            },
+            {
+              "name": {
+                "value": "science project"
+              }
+            },
+            {
+              "name": {
+                "value": "field trip form"
+              }
+            },
+            {
+              "name": {
+                "value": "tennis shoes"
+              }
+            },
+            {
+              "name": {
+                "value": "jacket"
+              }
+            },
+            {
+              "name": {
+                "value": "costume"
+              }
+            },
+            {
+              "name": {
+                "value": "picture day form"
+              }
+            },
+            {
+              "name": {
+                "value": "reading log"
+              }
+            },
+            {
+              "name": {
+                "value": "instrument"
+              }
+            },
+            {
+              "name": {
+                "value": "art supplies"
+              }
+            },
+            {
+              "name": {
+                "value": "signed report card"
+              }
+            },
+            {
+              "name": {
+                "value": "PJs"
+              }
+            },
+            {
+              "name": {
+                "value": "spirit shirt"
               }
             }
           ]

@@ -1,4 +1,4 @@
-// jarvis-alexa: the endpoint for the private "Jarvis" Alexa skill.
+// jarvis-alexa: the endpoint for the private Jarvis Alexa skill (invocation "erickson smarthome").
 // Only requests from the family's own skill are answered: its skill ID is stored in jarvis_config ('alexa_skill_id').
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -114,8 +114,20 @@ async function handle(intentName: string, intent: any): Promise<Response> {
       const n = Math.round((Date.parse(day) - Date.parse(todayStr())) / 864e5);
       return say(`Added. ${n} days until ${title}.`);
     }
+    case "RememberIntent": {
+      // "Remind Zelda to bring her violin tomorrow" -> a don't-forget note for that day. No kid named = everyone.
+      const thing = slot(intent, "thing").replace(/^(her|his|their|the|a|an)\s+/i, "");
+      if (!thing) return say("What should I remember? For example, Zelda needs her violin tomorrow.", false, "What should I remember?");
+      const kidName = slot(intent, "kid").toLowerCase(), kid = KIDS[kidName] ?? null;
+      const raw = intent?.slots?.date?.value;
+      const nowH = +new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date());
+      const day = raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : (nowH >= 12 ? addDays(todayStr(), 1) : todayStr());
+      const title = thing.charAt(0).toUpperCase() + thing.slice(1);
+      await db.from("jarvis_notes").insert({ kind: "forget", kid_id: kid, title, day, source: "Alexa" });
+      return say(`Got it. ${kid ? NAMES[kid] : "Everyone"}, ${thing}, ${dayWord(day)}.`);
+    }
     case "AMAZON.HelpIntent":
-      return say("You can say, Lily is buying lunch Friday. Add call the plumber to the to do list. Who's buying lunch tomorrow. Or, what's going on today. What would you like?", false, "What would you like?");
+      return say("You can say, Lily is buying lunch Friday. Zelda needs her violin tomorrow. Add call the plumber to the to do list. Who's buying lunch tomorrow. Or, what's going on today. What would you like?", false, "What would you like?");
     case "AMAZON.StopIntent":
     case "AMAZON.CancelIntent":
     case "AMAZON.NavigateHomeIntent":

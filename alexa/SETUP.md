@@ -7,7 +7,7 @@
    https://opgpxgvyacsyjdrdcoev.supabase.co/functions/v1/jarvis-alexa
    SSL certificate: "My development endpoint is a sub-domain of a domain that has a wildcard certificate from a certificate authority". Save.
 5. Copy the Skill ID (top of the Endpoint page, starts with amzn1.ask.skill.) and send it to Navi. The endpoint ignores every request until that ID is stored.
-6. Test tab: set "Skill testing is enabled in" to Development. Type "ask jarvis erickson who's buying lunch tomorrow".
+6. Test tab: set "Skill testing is enabled in" to Development. Type "ask erickson smarthome who's buying lunch tomorrow".
 7. Never publish or certify it. A development skill works on every Echo on this Amazon account and nobody else's.
 
 Things to say:
