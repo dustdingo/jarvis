@@ -1,6 +1,8 @@
 // jarvis-cal: returns the next 8 days of events from the family's private calendar feeds.
 // Feed URLs live in public.jarvis_config (cal_adam, cal_hannah, cal_family) and never reach the browser.
 // The caller must send the family code; results are cached for 10 minutes in public.jarvis_cache.
+// A scheduled database job (pg_cron) also calls it every 10 minutes with {cron: <jarvis_config cron_token>},
+// which forces a fresh pull, so the data stays current even when no screen is open.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import ICAL from "npm:ical.js@2";
 
@@ -94,13 +96,20 @@ function expand(icsText: string, from: Date, to: Date): Ev[] {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  let code = "";
-  try { code = String((await req.json()).code ?? ""); } catch { /* empty body */ }
-  const { data: ok } = await db.rpc("_code_ok", { p: code });
-  if (!ok) return json({ error: "locked" }, 401);
+  let body: any = {};
+  try { body = await req.json(); } catch { /* empty body */ }
+  let fromCron = false;
+  if (body.cron) {
+    const { data: t } = await db.from("jarvis_config").select("value").eq("key", "cron_token").maybeSingle();
+    fromCron = !!t?.value && body.cron === t.value;
+  }
+  if (!fromCron) {
+    const { data: ok } = await db.rpc("_code_ok", { p: String(body.code ?? "") });
+    if (!ok) return json({ error: "locked" }, 401);
+  }
 
   const { data: cached } = await db.from("jarvis_cache").select("value, updated_at").eq("key", "calendars").maybeSingle();
-  if (cached && Date.now() - new Date(cached.updated_at).getTime() < CACHE_MS) return json(cached.value);
+  if (!fromCron && cached && Date.now() - new Date(cached.updated_at).getTime() < CACHE_MS) return json(cached.value);
 
   const { data: cfg } = await db.from("jarvis_config").select("key, value").like("key", "cal_%");
   const urls: Record<string, string> = Object.fromEntries((cfg ?? []).map((r: any) => [r.key.slice(4), r.value]));
