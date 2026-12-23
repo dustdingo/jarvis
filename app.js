@@ -439,7 +439,9 @@
   function photoCard() {
     if (!S.photos.length) return null;
     var p = S.photos[Math.floor(Date.now() / 60000) % S.photos.length];
-    return h("section", { cls: "card photo" }, [h("img", { src: p.u + "=w1000-h800", alt: "" })]);
+    // The whole photo, never cropped; a dim, blurred copy fills the leftover edges.
+    var src = p.u + "=w1000-h800";
+    return h("section", { cls: "card photo" }, [h("div", { cls: "pbg", style: "background-image:url('" + src + "')" }), h("img", { src: src, alt: "" })]);
   }
   function viewWeekend() {
     var t = today(), days = [t];
