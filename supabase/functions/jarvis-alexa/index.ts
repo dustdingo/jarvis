@@ -145,6 +145,7 @@ Deno.serve(async (req) => {
   if (!ts || Math.abs(Date.now() - ts) > 150_000) return new Response("stale", { status: 400 });
 
   const type = body?.request?.type;
+  console.log("alexa", type, body?.request?.intent?.name ?? "", JSON.stringify(body?.request?.intent?.slots ?? {}));
   if (type === "LaunchRequest") return say("Jarvis here. What do you need?", false, "You can say, add milk to the shopping list, or, who's buying lunch tomorrow.");
   if (type === "SessionEndedRequest") return new Response(JSON.stringify({ version: "1.0", response: {} }), { headers: { "Content-Type": "application/json" } });
   if (type === "IntentRequest") {
