@@ -19,7 +19,8 @@
     dayOffset: { adam: 0, hannah: 0 },
     pending: {}, gateErr: "", calErr: "", wxErr: "",
     noteDraft: { forget: { wds: [] }, after: { wds: [] } },
-    sub: "lunch", lunchEdit: null, lunchEditUntil: 0
+    sub: "lunch", lunchEdit: null, lunchEditUntil: 0,
+    photos: [], photoAt: 0
   };
   if (S.tab === "lunch" || S.tab === "lists") { S.sub = S.tab; S.tab = "plan"; }
   if (!TABS.some(function (t) { return t[0] === S.tab; })) S.tab = "today";
@@ -88,6 +89,10 @@
     }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (c) { S.cal = c; S.calErr = ""; render(); })
       .catch(function () { S.calErr = "Calendars not reachable right now."; render(); });
+  }
+  function loadPhotos() {
+    if (!S.code) return Promise.resolve();
+    return rpc("jarvis_photos", { p_code: S.code, p_n: 20 }).then(function (p) { S.photos = p || []; S.photoAt = 0; render(); }).catch(function () {});
   }
   var WX = { 0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
     56: "Freezing drizzle", 57: "Freezing drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain",
@@ -430,12 +435,18 @@
     return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })]);
   }
 
+  // A family photo from the shared album, changing every minute (also keeps OLED pixels moving).
+  function photoCard() {
+    if (!S.photos.length) return null;
+    var p = S.photos[Math.floor(Date.now() / 60000) % S.photos.length];
+    return h("section", { cls: "card photo" }, [h("img", { src: p.u + "=w1000-h800", alt: "" })]);
+  }
   function viewWeekend() {
     var t = today(), days = [t];
     if (dow(t) === 6) days.push(addDays(t, 1));
     return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days)]),
+      h("div", { cls: "col c-lunch fillcol" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days), photoCard()]),
       h("div", { cls: "col c-plans" }, [weekAheadCard()])
     ])]));
   }
@@ -507,7 +518,7 @@
     // After drop-off: lunches are packed and kids are dressed, so the middle is the rest of today's schedule.
     var grid = h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return (!e.allDay && PICKUP.test(e.title)) || (!e.allDay && e.end && e.end <= nowHM()); })]),
+      h("div", { cls: "col c-lunch fillcol" }, [plansCard("Rest of today", [today()], function (e) { return (!e.allDay && PICKUP.test(e.title)) || (!e.allDay && e.end && e.end <= nowHM()); }), photoCard()]),
       h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), tomorrowCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
@@ -828,7 +839,7 @@
       .then(function (j) { if (j && j.text && S.data) { S.data.verse = j; render(); } })
       .catch(function () {});
   }
-  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); }
+  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); loadPhotos(); }
 
   // ---------- start ----------
   window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); } });
@@ -837,6 +848,7 @@
   refreshAll();
   setInterval(loadData, 30000);
   setInterval(loadCal, 10 * 60000);
+  setInterval(loadPhotos, 30 * 60000);
   setInterval(loadWx, 30 * 60000);
   setInterval(function () { renderClock(); nightCheck(); if (S.tab === "today") render(); }, 30000);
   setInterval(function () { if (S.tab !== "lists") render(); }, 60000); // keeps past events greying out
