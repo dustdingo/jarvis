@@ -23,3 +23,10 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - 10 PM to 6 AM only a dim, wandering clock shows. A tap wakes the page for 2 minutes.
 - The page reloads itself every 6 hours.
 - Add `?awake` to the address to skip night mode when testing.
+
+## Today extras
+
+- School-morning timer (6:15 to 7:35 on school days): steps and times live in `config.js` under `morning`.
+- Trash reminder: the evening before and the morning of `trashDay` in `config.js` (Thursday).
+- No-school and half days: `jarvis_school_calendar` (BCSD 2026-27, December onward). Alerts show up to 4 days ahead; the timer and lunch toggles skip days off.
+- Verse of the day: `jarvis-verse` function, ESV text, one verse per day from a fixed list. Needs the `ESV_API_KEY` edge function secret.

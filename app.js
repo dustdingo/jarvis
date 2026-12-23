@@ -151,7 +151,9 @@
     var m = S.data.menu.filter(function (x) { return x.day === day && x.school === kid.school; })[0];
     return m ? m.items : null;
   }
-  function schoolDay(day) { var d = dow(day); return d >= 1 && d <= 5; }
+  function schoolInfo(day) { return ((S.data && S.data.school) || []).filter(function (x) { return x.day === day; })[0] || null; }
+  function schoolDay(day) { var d = dow(day), info = schoolInfo(day); return d >= 1 && d <= 5 && !(info && info.kind === "off"); }
+  function mins(hm) { var a = hm.split(":"); return +a[0] * 60 + +a[1]; }
 
   // ---------- views ----------
   function card(title, body, extra) { return h("section", { cls: "card" + (extra ? " " + extra : "") }, [title ? h("h2", { text: title }) : null].concat(body)); }
@@ -203,7 +205,8 @@
   function lunchCard(day) {
     var kids = (S.data && S.data.kids) || [];
     var title = day === today() ? "Lunch today" : "Lunch " + dayLabel(day).toLowerCase();
-    if (!schoolDay(day)) return card(title, [h("div", { cls: "empty", text: "No school." })]);
+    if (!schoolDay(day)) { var off = schoolInfo(day); return card(title, [h("div", { cls: "empty", text: off ? "No school: " + off.label + "." : "No school." })]); }
+    var half = schoolInfo(day);
     var body = kids.map(function (k) {
       var menu = menuFor(k, day);
       var nameLine = h("div", { cls: "nm", style: "color:" + (KID_COLOR[k.name] || "var(--ink)") }, [k.name, hairUp(k, day) ? h("span", { cls: "badge hair", text: "Hair up" }) : null]);
@@ -213,6 +216,7 @@
         seg(day, k)
       ]);
     });
+    if (half && half.kind === "half") body.unshift(h("div", { cls: "banner", text: half.label }));
     return card(title, body);
   }
 
@@ -251,7 +255,8 @@
     var tm = addDays(today(), 1), body = [];
     var dress = dressDay(tm);
     if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
-    var kids = (S.data && S.data.kids) || [];
+    var kids = (S.data && S.data.kids) || [], tmInfo = schoolInfo(tm);
+    if (tmInfo) body.push(h("div", { cls: "banner", text: (tmInfo.kind === "off" ? "No school: " : "") + tmInfo.label }));
     if (schoolDay(tm)) {
       var buyers = kids.filter(function (k) { return isBuying(tm, k.id); }).map(function (k) { return k.name; });
       body.push(h("div", { cls: "muted", text: buyers.length ? "Buying lunch: " + buyers.join(", ") + "." : "Everyone is packing lunch." }));
@@ -263,12 +268,68 @@
     return card("Tomorrow, " + DAYS[dow(tm)], body);
   }
 
+  function morningTimer() {
+    var t = today(), steps = CFG.morning || [];
+    if (!schoolDay(t) || !steps.length) return null;
+    var now = mins(nowHM()), leave = steps.filter(function (x) { return x.leave; })[0] || steps[steps.length - 1];
+    var first = mins(steps[0].at) - 15, end = mins(leave.at) + 15;
+    if (now < first || now > end) return null;
+    var lm = mins(leave.at) - now, state = lm <= 0 ? "late" : lm <= 5 ? "soon" : "ok";
+    var next = steps.filter(function (x) { return mins(x.at) > now; })[0];
+    var big = lm <= 0 ? "Time to go!" : next && !next.leave ? next.label + " in " + (mins(next.at) - now) + " min" : "Leave in " + lm + " min";
+    var stepEls = steps.map(function (x) {
+      var cls = "step" + (mins(x.at) <= now ? " done" : "") + (next === x ? " next" : "");
+      return h("div", { cls: cls }, [h("div", { cls: "st", text: hm12(x.at) }), h("div", { cls: "sl", text: x.label })]);
+    });
+    var kids = (S.data && S.data.kids) || [], extras = [];
+    var hair = kids.filter(function (k) { return hairUp(k, t); }).map(function (k) { return k.name; });
+    if (hair.length) extras.push("Hair up: " + hair.join(", "));
+    var dress = dressDay(t); if (dress.length) extras.push("Dress day: " + dress.join(", "));
+    var buyers = kids.filter(function (k) { return isBuying(t, k.id); }).map(function (k) { return k.name; });
+    var packers = kids.filter(function (k) { return !isBuying(t, k.id); }).map(function (k) { return k.name; });
+    if (packers.length) extras.push("Packed lunch: " + packers.join(", "));
+    return h("section", { cls: "timer " + state }, [
+      h("div", { cls: "tbig", text: big }),
+      h("div", { cls: "tsteps" }, stepEls),
+      extras.length ? h("div", { cls: "textra", text: extras.join("   \u00b7   ") }) : null
+    ]);
+  }
+
+  function alerts() {
+    var out = [], t = today(), now = mins(nowHM()), wd = isoDow(t), trash = CFG.trashDay || 0;
+    if (trash) {
+      var eve = (trash === 1 ? 7 : trash - 1);
+      if (wd === eve && now >= 16 * 60) out.push(["warn", "Trash goes out tonight."]);
+      if (wd === trash && now < 9 * 60) out.push(["warn", "Trash day. Is the can at the curb?"]);
+    }
+    var info = schoolInfo(t);
+    if (info && info.kind === "half") out.push(["warn", "Half day today. " + info.label + "."]);
+    for (var i = 1; i <= 4; i++) {
+      var d = addDays(t, i), x = schoolInfo(d);
+      if (!x || dow(d) === 0 || dow(d) === 6) continue;
+      var prev = schoolInfo(addDays(d, -1));
+      if (prev && prev.kind === x.kind && prev.label === x.label && i > 1) continue; // only the first day of a break
+      out.push(["info", (i === 1 ? "Tomorrow" : DAYS[dow(d)]) + ": " + (x.kind === "off" ? "no school, " + x.label.toLowerCase() : x.label.toLowerCase()) + "."]);
+      break;
+    }
+    if (!out.length) return null;
+    return h("div", { cls: "alerts" }, out.map(function (a) { return h("div", { cls: "alert " + a[0], text: a[1] }); }));
+  }
+
+  function verseCard() {
+    var v = S.data && S.data.verse;
+    if (!v || !v.text) return null;
+    return card("Verse of the day", [h("div", { cls: "vtext", text: v.text }), h("div", { cls: "vref", text: v.ref + " (ESV)" })]);
+  }
+
   function viewToday() {
-    return h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard()]),
+    var top = [morningTimer(), alerts()].filter(Boolean);
+    var grid = h("div", { cls: "grid3" }, [
+      h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
       h("div", { cls: "col c-lunch" }, [lunchCard(today())]),
       h("div", { cls: "col c-plans" }, [familyCard(), tomorrowCard()])
     ]);
+    return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
   }
 
   function viewPerson(name, label) {
@@ -294,15 +355,16 @@
     var head = h("tr", null, [h("th", { text: "Day" }), h("th", { text: "Menu" })].concat(kids.map(function (k) { return h("th", { text: k.name, style: "color:" + (KID_COLOR[k.name] || "") }); })));
     var rows = [], d = t, prevWeek = null;
     for (var i = 0; i < 42; i++, d = addDays(d, 1)) {
-      if (!schoolDay(d)) continue;
+      if (dow(d) === 0 || dow(d) === 6) continue;
+      var info = schoolInfo(d);
       var wk = Math.floor((Date.parse(d) / 864e5 + 3) / 7);
       var menus = [];
       kids.forEach(function (k) { var m = menuFor(k, d); if (m && menus.indexOf(m) < 0) menus.push(m); });
       var day = d;
       rows.push(h("tr", { cls: (day === t ? "today" : "") + (prevWeek != null && wk !== prevWeek ? " wk" : "") }, [
         h("td", { cls: "d", text: shortDate(day) }),
-        h("td", { cls: "dim", text: menus.length ? menus.join(" / ") : "" })
-      ].concat(kids.map(function (k) {
+        h("td", { cls: "dim", colspan: info && info.kind === "off" ? String(kids.length + 1) : null, text: info ? info.label + (menus.length ? ". " + menus.join(" / ") : "") : menus.join(" / ") })
+      ].concat(info && info.kind === "off" ? [] : kids.map(function (k) {
         var buy = isBuying(day, k.id);
         return h("td", { style: "width:96px" }, [h("button", { cls: "pill" + (buy ? " buy" : ""), text: buy ? "Buying" : "Packing", onclick: function () { setLunch(day, k.id, buy ? "pack" : "buy"); } })]);
       }))));
@@ -420,7 +482,16 @@
   }
   document.getElementById("night").addEventListener("click", function () { wakeUntil = Date.now() + 120000; nightCheck(); });
 
-  function refreshAll() { loadData(); loadCal(); loadWx(); }
+  function loadVerse() {
+    if (!S.code) return;
+    var v = S.data && S.data.verse;
+    if (v && v.date === today()) return;
+    fetch(CFG.url + "/functions/v1/jarvis-verse", { method: "POST", headers: { apikey: CFG.key, "Content-Type": "application/json" }, body: JSON.stringify({ code: S.code }) })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && j.text && S.data) { S.data.verse = j; render(); } })
+      .catch(function () {});
+  }
+  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); }
 
   // ---------- start ----------
   window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); } });
@@ -430,7 +501,7 @@
   setInterval(loadData, 30000);
   setInterval(loadCal, 10 * 60000);
   setInterval(loadWx, 30 * 60000);
-  setInterval(function () { renderClock(); nightCheck(); }, 30000);
+  setInterval(function () { renderClock(); nightCheck(); if (S.tab === "today") render(); }, 30000);
   setInterval(function () { if (S.tab !== "lists") render(); }, 60000); // keeps past events greying out
   setInterval(shift, 2 * 60000);
   setInterval(sweep, 20 * 60000);
