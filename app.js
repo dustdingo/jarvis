@@ -156,14 +156,18 @@
   var SPECIAL = /^(special|dress|spirit)( day)?\s*:\s*/i;
   function dressDay(day) {
     var hit = eventsOn("family", day).concat(eventsOn("kids", day)).filter(function (e) { return e.allDay && SPECIAL.test(e.title); });
-    return hit.map(function (e) { return e.title.replace(SPECIAL, ""); });
+    var out = hit.map(function (e) { return e.title.replace(SPECIAL, ""); });
+    var kids = (S.data && S.data.kids) || [];
+    notesFor("special", day, null).forEach(function (n) { out.push(n.title); });
+    kids.forEach(function (k) { notesFor("special", day, k.id).forEach(function (n) { out.push(k.name + ": " + n.title); }); });
+    return out;
   }
   function hairUp(kid, day) { return (kid.hair_up_days || []).indexOf(isoDow(day)) >= 0; }
   // "Don't forget" items and after-school plans: one date, or repeating weekdays. kidId null = everyone.
   function notesFor(kind, day, kidId) {
     return ((S.data && S.data.notes) || []).filter(function (n) {
       if (n.kind !== kind || (n.kid_id || null) !== (kidId || null)) return false;
-      return n.day ? n.day === day : (n.weekdays || []).indexOf(isoDow(day)) >= 0;
+      return n.day ? (day >= n.day && day <= (n.end_day || n.day)) : (n.weekdays || []).indexOf(isoDow(day)) >= 0;
     });
   }
   // Calendar events about one kid (any calendar, title mentions the kid's name), and pickups ("Pickup ...").
@@ -191,7 +195,8 @@
     return t + " " + hm12(e.start).replace(":00", "");
   }
   function afterLines(day, kid) {
-    return (kid ? notesFor("after", day, kid.id) : notesFor("after", day, null)).map(noteText)
+    var id = kid ? kid.id : null;
+    return notesFor("after", day, id).concat(kid ? notesFor("event", day, id) : []).map(noteText)
       .concat(kid ? kidEvents(day, kid).map(function (e) { return evText(e, kid); }) : pickups(day).map(function (e) { return evText(e); }));
   }
   function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : ""); }
@@ -393,6 +398,13 @@
           if (seen[key]) return; seen[key] = 1;
           evs.push({ e: e, who: f });
         });
+      });
+      ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "event"; }).forEach(function (n) {
+        if (!notesFor("event", d, n.kid_id).some(function (x) { return x === n; })) return;
+        var k = ((S.data && S.data.kids) || []).filter(function (x) { return x.id === n.kid_id; })[0];
+        var e = { date: d, start: n.at, end: null, allDay: !n.at, title: (k ? k.name + ": " : "") + n.title, location: "" };
+        if (skip && skip(e)) return;
+        evs.push({ e: e, who: "family" });
       });
       evs.sort(function (a, b) { return (a.e.allDay ? "00:00" : a.e.start).localeCompare(b.e.allDay ? "00:00" : b.e.start); });
       if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
@@ -637,6 +649,22 @@
     return card(title, body);
   }
 
+  // Special days and events, mostly added by the Jarvis connector from newsletters and bulletins.
+  function specialsCard() {
+    var kids = (S.data && S.data.kids) || [], t = today();
+    var notes = ((S.data && S.data.notes) || []).filter(function (n) { return (n.kind === "special" || n.kind === "event") && (n.end_day || n.day) >= t; })
+      .sort(function (a, b) { return a.day.localeCompare(b.day); });
+    if (!notes.length) return null;
+    var who = function (id) { var k = kids.filter(function (x) { return x.id === id; })[0]; return k ? k.name : "Everyone"; };
+    return card("Special days and events", notes.slice(0, 8).map(function (n) {
+      var when = shortDate(n.day) + (n.end_day ? " to " + shortDate(n.end_day) : "") + (n.at ? ", " + hm12(n.at) : "");
+      return h("div", { cls: "item" }, [
+        h("div", { style: "flex:1" }, [h("div", { cls: "tt", text: n.title }), h("div", { cls: "dim", text: who(n.kid_id) + ". " + when + (n.source ? ". " + n.source : "") })]),
+        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+      ]);
+    }));
+  }
+
   function viewLists() {
     var cds = (S.data && S.data.countdowns) || [];
     var tIn = h("input", { type: "text", placeholder: "Event name", maxlength: "80" });
@@ -650,7 +678,8 @@
       noteCard("forget", "Don't forget", "Things to remember on certain days, like gym clothes or a library book."),
       noteCard("after", "After school", "Pickups, clubs and practices by day."),
       listCard("todo", "Family to-dos", "Add a to-do"),
-      card("Countdowns", cdBody)
+      card("Countdowns", cdBody),
+      specialsCard()
     ]);
   }
 
