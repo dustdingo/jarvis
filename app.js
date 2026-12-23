@@ -151,9 +151,12 @@
   // ---------- calendar helpers ----------
   function feed(name) { return (S.cal && S.cal[name]) || { status: "loading", events: [] }; }
   function eventsOn(name, day) { return feed(name).events.filter(function (e) { return e.date === day; }); }
+  // Special days (PJ day, spirit day, church dress-up): an all-day event on the family or kids calendar
+  // titled "Special: ...", "Dress: ..." or "Spirit: ...". Nothing shows when there isn't one.
+  var SPECIAL = /^(special|dress|spirit)( day)?\s*:\s*/i;
   function dressDay(day) {
-    var hit = eventsOn("family", day).filter(function (e) { return /^(dress|spirit)\b/i.test(e.title); });
-    return hit.map(function (e) { return e.title.replace(/^dress\s*:\s*/i, ""); });
+    var hit = eventsOn("family", day).concat(eventsOn("kids", day)).filter(function (e) { return e.allDay && SPECIAL.test(e.title); });
+    return hit.map(function (e) { return e.title.replace(SPECIAL, ""); });
   }
   function hairUp(kid, day) { return (kid.hair_up_days || []).indexOf(isoDow(day)) >= 0; }
   // "Don't forget" items and after-school plans: one date, or repeating weekdays. kidId null = everyone.
@@ -162,6 +165,34 @@
       if (n.kind !== kind || (n.kid_id || null) !== (kidId || null)) return false;
       return n.day ? n.day === day : (n.weekdays || []).indexOf(isoDow(day)) >= 0;
     });
+  }
+  // Calendar events about one kid (any calendar, title mentions the kid's name), and pickups ("Pickup ...").
+  var FEEDS_ALL = ["kids", "family", "hannah", "adam"];
+  function calFor(day, test) {
+    var seen = {}, out = [];
+    FEEDS_ALL.forEach(function (f) {
+      eventsOn(f, day).forEach(function (e) {
+        if (e.allDay || !test(e)) return;
+        var key = e.title.toLowerCase() + e.start;
+        if (seen[key]) return; seen[key] = 1; out.push(e);
+      });
+    });
+    return out.sort(function (a, b) { return a.start.localeCompare(b.start); });
+  }
+  var PICKUP = /^pick\s*-?\s*up\b/i;
+  function kidEvents(day, kid) {
+    var re = new RegExp("\\b" + kid.name + "\\b", "i");
+    return calFor(day, function (e) { return re.test(e.title) && !PICKUP.test(e.title); });
+  }
+  function pickups(day) { return calFor(day, function (e) { return PICKUP.test(e.title); }); }
+  function evText(e, kid) {
+    var t = e.title;
+    if (kid) t = t.replace(new RegExp("^" + kid.name + "(\u2019s|'s)?\\s*[:\\-]?\\s*", "i"), "");
+    return t + " " + hm12(e.start).replace(":00", "");
+  }
+  function afterLines(day, kid) {
+    return (kid ? notesFor("after", day, kid.id) : notesFor("after", day, null)).map(noteText)
+      .concat(kid ? kidEvents(day, kid).map(function (e) { return evText(e, kid); }) : pickups(day).map(function (e) { return evText(e); }));
   }
   function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : ""); }
   function inMorning() {
@@ -190,7 +221,7 @@
     el.appendChild(h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }));
     el.appendChild(h("div", { cls: "wx-side" }, [
       h("div", { cls: "wx-sum", text: wxSummary(S.wx) }),
-      h("div", { cls: "wx-hilo", text: "High " + Math.round(d.temperature_2m_max[0]) + "\u00b0  Low " + Math.round(d.temperature_2m_min[0]) + "\u00b0" })
+      h("div", { cls: "wx-hilo", text: (S.tab === "today" && inMorning() && dropoffText()) || ("High " + Math.round(d.temperature_2m_max[0]) + "\u00b0  Low " + Math.round(d.temperature_2m_min[0]) + "\u00b0") })
     ]));
   }
 
@@ -264,10 +295,10 @@
   function familyCard() {
     var t = today();
     var dress = dressDay(t);
-    var evs = eventsOn("family", t).filter(function (e) { return !/^(dress|spirit)\b/i.test(e.title); });
+    var evs = eventsOn("family", t).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)); });
     var later = evs.filter(function (e) { return e.allDay || e.start >= "12:00"; });
     var body = [];
-    if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
+    if (dress.length) body.push(h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }));
     var note = feedNote("family");
     if (later.length) body = body.concat(later.map(function (e) { return eventRow(e, t); }));
     else body.push(h("div", { cls: "empty", text: note || "Nothing on the family calendar this afternoon." }));
@@ -277,7 +308,7 @@
   function tomorrowCard() {
     var tm = addDays(today(), 1), body = [];
     var dress = dressDay(tm);
-    if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
+    if (dress.length) body.push(h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }));
     var kids = (S.data && S.data.kids) || [], tmInfo = schoolInfo(tm);
     if (tmInfo) body.push(h("div", { cls: "banner", text: (tmInfo.kind === "off" ? "No school: " : "") + tmInfo.label }));
     if (schoolDay(tm)) {
@@ -289,7 +320,7 @@
       kids.forEach(function (k) { notesFor("forget", tm, k.id).forEach(function (n) { fg.push(k.name + ": " + noteText(n)); }); });
       if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     }
-    eventsOn("family", tm).filter(function (e) { return !/^(dress|spirit)\b/i.test(e.title); }).forEach(function (e) { body.push(eventRow(e, tm)); });
+    eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)); }).forEach(function (e) { body.push(eventRow(e, tm)); });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
     return card("Tomorrow, " + DAYS[dow(tm)], body);
   }
@@ -310,7 +341,7 @@
     var kids = (S.data && S.data.kids) || [], extras = [];
     var hair = kids.filter(function (k) { return hairUp(k, t); }).map(function (k) { return k.name; });
     if (hair.length) extras.push("Hair up: " + hair.join(", "));
-    var dress = dressDay(t); if (dress.length) extras.push("Dress day: " + dress.join(", "));
+    var dress = dressDay(t); if (dress.length) extras.push("Special day: " + dress.join(", "));
     var buyers = kids.filter(function (k) { return isBuying(t, k.id); }).map(function (k) { return k.name; });
     var packers = kids.filter(function (k) { return !isBuying(t, k.id); }).map(function (k) { return k.name; });
     if (packers.length) extras.push("Packed lunch: " + packers.join(", "));
@@ -342,26 +373,33 @@
     return h("div", { cls: "alerts" }, out.map(function (a) { return h("div", { cls: "alert " + a[0], text: a[1] }); }));
   }
 
-  function verseCard() {
+  function verseCard(compact) {
     var v = S.data && S.data.verse;
     if (!v || !v.text) return null;
-    return card("Verse of the day", [h("div", { cls: "vtext", text: v.text }), h("div", { cls: "vref", text: v.ref + " (ESV)" })]);
+    if (compact) return h("section", { cls: "card verse-c" }, [h("span", { cls: "vtext", text: v.text + " " }), h("span", { cls: "vref", text: v.ref })]);
+    return card("Verse of the day", [h("div", { cls: "vtext", text: v.text }), h("div", { cls: "vref", text: v.ref + (v.version ? " (" + v.version + ")" : "") })]);
   }
 
   // Weekends and days off: plans instead of lunch, and a look at the week ahead.
-  function plansCard(title, days) {
+  function plansCard(title, days, skip) {
     var body = [];
     days.forEach(function (d) {
-      var evs = [];
-      ["family", "adam", "hannah"].forEach(function (f) {
-        eventsOn(f, d).forEach(function (e) { if (!/^(dress|spirit)\b/i.test(e.title)) evs.push({ e: e, who: f }); });
+      var evs = [], seen = {};
+      ["kids", "family", "adam", "hannah"].forEach(function (f) {
+        eventsOn(f, d).forEach(function (e) {
+          if (e.allDay && SPECIAL.test(e.title)) return;
+          if (skip && skip(e)) return;
+          var key = e.title.toLowerCase() + (e.start || "");
+          if (seen[key]) return; seen[key] = 1;
+          evs.push({ e: e, who: f });
+        });
       });
       evs.sort(function (a, b) { return (a.e.allDay ? "00:00" : a.e.start).localeCompare(b.e.allDay ? "00:00" : b.e.start); });
       if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
       if (!evs.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
       evs.forEach(function (x) {
         var row = eventRow(x.e, d);
-        if (x.who !== "family") row.querySelector(".w").appendChild(h("div", { cls: "loc", text: x.who === "adam" ? "Adam" : "Hannah" }));
+        if (x.who !== "family") row.querySelector(".w").appendChild(h("div", { cls: "loc", text: { adam: "Adam", hannah: "Hannah", kids: "Kids" }[x.who] }));
         body.push(row);
       });
     });
@@ -403,7 +441,7 @@
   function kidMorningRow(k, t, dress) {
     var badges = [];
     if (hairUp(k, t)) badges.push(h("span", { cls: "badge hair", text: "Hair up" }));
-    var fg = notesFor("forget", t, k.id).map(noteText), af = notesFor("after", t, k.id).map(noteText);
+    var fg = notesFor("forget", t, k.id).map(noteText), af = afterLines(t, k);
     var lines = [];
     if (fg.length) lines.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") }));
     if (af.length) lines.push(h("div", { cls: "af", text: "After school: " + af.join(", ") }));
@@ -417,12 +455,20 @@
     var t = today(), kids = (S.data && S.data.kids) || [], dress = dressDay(t), body = [];
     var info = schoolInfo(t);
     if (info && info.kind === "half") body.push(h("div", { cls: "banner", text: info.label }));
-    if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
-    var fgAll = notesFor("forget", t, null).map(noteText), afAll = notesFor("after", t, null).map(noteText);
+    if (dress.length) body.push(h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }));
+    var fgAll = notesFor("forget", t, null).map(noteText), afAll = afterLines(t, null);
     if (fgAll.length) body.push(h("div", { cls: "fg big", text: "Don't forget: " + fgAll.join(", ") }));
     if (afAll.length) body.push(h("div", { cls: "af big", text: afAll.join(", ") }));
     kids.forEach(function (k) { body.push(kidMorningRow(k, t, dress)); });
     return card("This morning", body, "mkids");
+  }
+  function dropoffText() {
+    var w = S.wx; if (!w || !w.hourly) return null;
+    var steps = CFG.morning || [], leave = (steps.filter(function (x) { return x.leave; })[0] || { at: "07:20" }).at;
+    var H = +leave.slice(0, 2), want = today() + "T" + (H < 10 ? "0" : "") + H + ":00", i = w.hourly.time.indexOf(want);
+    if (i < 0) return null;
+    var temp = Math.round(w.hourly.temperature_2m[i]), rain = Math.max(w.hourly.precipitation_probability[i] || 0, w.hourly.precipitation_probability[i + 1] || 0);
+    return "Drop-off " + temp + "\u00b0. " + (temp < 45 ? "Heavy coats." : temp < 60 ? "Grab a jacket." : "No jacket.") + (rain >= 40 ? " Umbrella." : "");
   }
   function dropoffWxCard() {
     var w = S.wx; if (!w || !w.hourly) return null;
@@ -441,18 +487,25 @@
   }
   function viewMorning() {
     var t = today();
-    var top = [morningTimer(true), alerts()].filter(Boolean);
+    var timer = morningTimer(true), al = alerts();
+    if (timer && al) { al.classList.add("in-timer"); timer.appendChild(al); }
+    var top = [timer || al].filter(Boolean);
     var grid = h("div", { cls: "grid-m" }, [
-      h("div", { cls: "col" }, [morningKidsCard()]),
-      h("div", { cls: "col" }, [dropoffWxCard(), plansCard("Today's schedule", [t]), verseCard()])
+      h("div", { cls: "col" }, [morningKidsCard(), verseCard(true)]),
+      h("div", { cls: "col" }, [plansCard("Today's schedule", [t], function (e) {
+        // kid activities and pickups are already on the kid rows
+        if (e.allDay) return false;
+        if (PICKUP.test(e.title)) return true;
+        return ((S.data && S.data.kids) || []).some(function (k) { return new RegExp("\\b" + k.name + "\\b", "i").test(e.title); });
+      })])
     ]);
     return h("div", { cls: "stack" }, top.concat([grid]));
   }
   function afterSchoolCard(day) {
     var kids = (S.data && S.data.kids) || [], body = [];
-    notesFor("after", day, null).forEach(function (n) { body.push(h("div", { cls: "af big", text: noteText(n) })); });
+    afterLines(day, null).forEach(function (x) { body.push(h("div", { cls: "af big", text: x })); });
     kids.forEach(function (k) {
-      var af = notesFor("after", day, k.id).map(noteText);
+      var af = afterLines(day, k);
       if (af.length) body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }), h("div", { cls: "w", text: af.join(", ") })]));
     });
     return body.length ? card("After school", body) : null;

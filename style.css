@@ -216,3 +216,18 @@ table.month tr.wk td { border-top: 2px solid #2a3038; }
 .add select { background: #07080a; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: var(--ink); font-size: 19px; font-weight: 600; }
 .add input[type=time] { flex: 0 1 140px; color-scheme: dark; }
 @media (max-width: 860px) { .grid-m { grid-template-columns: 1fr; } }
+.alerts.in-timer { margin-left: auto; display: flex; flex-direction: column; gap: 6px; }
+.alerts.in-timer .alert { margin: 0; }
+.alerts.in-timer { flex: 0 1 auto; }
+.alerts.in-timer .alert { flex: none; }
+.verse-c { padding: 12px 18px; }
+.verse-c .vtext { font-size: 19px; } .verse-c .vref { font-size: 17px; margin-left: 4px; }
+/* Lenovo Tab P11 Pro (2nd gen) in landscape: 1280 x 768 CSS pixels in fullscreen. Fit every school-day view
+   on one screen with no scrolling, keeping the same large type. */
+@media (min-width: 1100px) and (max-height: 820px) {
+  :root { --gap: 12px; }
+  #stage { padding: 10px 16px 10px; }
+  #top { margin-bottom: 10px; }
+  .card { padding: 14px 18px; }
+  .timer { padding: 12px 20px; }
+}

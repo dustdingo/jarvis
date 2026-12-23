@@ -1,5 +1,5 @@
 // jarvis-cal: returns the next 8 days of events from the family's private calendar feeds.
-// Feed URLs live in public.jarvis_config (cal_adam, cal_hannah, cal_family) and never reach the browser.
+// Feed URLs live in public.jarvis_config (cal_adam, cal_hannah, cal_family, cal_kids) and never reach the browser.
 // The caller must send the family code; results are cached for 10 minutes in public.jarvis_cache.
 // A scheduled database job (pg_cron) also calls it every 10 minutes with {cron: <jarvis_config cron_token>},
 // which forces a fresh pull, so the data stays current even when no screen is open.
@@ -11,7 +11,7 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const FEEDS = ["adam", "hannah", "family"] as const;
+const FEEDS = ["adam", "hannah", "family", "kids"] as const;
 const TZ = "America/New_York";
 const CACHE_MS = 10 * 60 * 1000;
 

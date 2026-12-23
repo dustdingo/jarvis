@@ -1,5 +1,7 @@
-// jarvis-verse: one verse a day for the family dashboard, text from the ESV API.
-// The ESV key comes from the ESV_API_KEY secret (or jarvis_config key 'esv_key'). Cached per day in jarvis_cache.
+// jarvis-verse: the Bible app's (YouVersion) verse of the day for the family dashboard.
+// YouVersion picks the verse (key: jarvis_config 'youversion_key'). Text is ESV when an ESV key is set
+// (secret ESV_API_KEY or jarvis_config 'esv_key'); otherwise the Berean Standard Bible from YouVersion,
+// since this YouVersion key cannot serve ESV text. Cached per day in jarvis_cache 'verse'.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const CORS = {
@@ -9,19 +11,8 @@ const CORS = {
 };
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-
-// Short, family-friendly verses; one per day, in order, repeating.
-const VERSES = [
-  "Joshua 1:9", "Proverbs 3:5-6", "Philippians 4:13", "Psalm 118:24", "Jeremiah 29:11", "John 3:16", "Psalm 46:1",
-  "Isaiah 40:31", "Romans 8:28", "Matthew 5:16", "Psalm 23:1", "1 Corinthians 16:14", "Ephesians 4:32", "Colossians 3:23",
-  "Proverbs 17:17", "Psalm 119:105", "Matthew 6:33", "Philippians 4:6", "Isaiah 41:10", "John 14:27", "Psalm 56:3",
-  "Galatians 5:22-23", "1 John 4:19", "Lamentations 3:22-23", "Psalm 139:14", "Micah 6:8", "Romans 12:12", "2 Timothy 1:7",
-  "Proverbs 16:3", "Psalm 37:4", "Matthew 11:28", "Hebrews 13:8", "1 Peter 5:7", "Psalm 34:8", "Zephaniah 3:17",
-  "Deuteronomy 31:6", "Psalm 9:1", "Colossians 3:13", "John 15:12", "Psalm 100:5", "Isaiah 26:3", "Romans 15:13",
-  "Proverbs 15:1", "James 1:5", "Psalm 121:1-2", "1 Thessalonians 5:16-18", "Ephesians 2:10", "Psalm 27:1", "John 8:12",
-  "Philippians 2:3", "Psalm 145:9", "Matthew 22:37", "Romans 12:10", "Proverbs 22:6", "Psalm 16:11", "Nehemiah 8:10",
-  "1 Timothy 4:12", "Psalm 90:12", "Hebrews 11:1", "John 16:33",
-];
+const cfg = async (k: string) => (await db.from("jarvis_config").select("value").eq("key", k).maybeSingle()).data?.value ?? "";
+const BSB = 3034;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -34,25 +25,38 @@ Deno.serve(async (req) => {
   const { data: cached } = await db.from("jarvis_cache").select("value").eq("key", "verse").maybeSingle();
   if ((cached?.value as any)?.date === today) return json(cached!.value);
 
-  let key = Deno.env.get("ESV_API_KEY") ?? "";
-  if (!key) {
-    const { data } = await db.from("jarvis_config").select("value").eq("key", "esv_key").maybeSingle();
-    key = data?.value ?? "";
-  }
-  if (!key) return json({ error: "no_key" }, 200);
+  const yv = await cfg("youversion_key");
+  if (!yv) return json({ error: "no_key" }, 200);
+  const H = { "X-YVP-App-Key": yv };
+  const [y, m, d] = today.split("-").map(Number);
+  const dayOfYear = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 864e5) + 1;
 
-  const dayNum = Math.floor(Date.parse(today) / 864e5);
-  const ref = VERSES[dayNum % VERSES.length];
-  const u = "https://api.esv.org/v3/passage/text/?" + new URLSearchParams({
-    q: ref, "include-passage-references": "false", "include-verse-numbers": "false", "include-first-verse-numbers": "false",
-    "include-footnotes": "false", "include-headings": "false", "include-short-copyright": "false", "indent-poetry": "false",
-  });
-  const r = await fetch(u, { headers: { Authorization: `Token ${key}` } });
-  if (!r.ok) return json({ error: `esv ${r.status}` }, 200);
-  const j = await r.json();
-  const text = String((j.passages ?? [])[0] ?? "").replace(/\s+/g, " ").trim();
+  const v = await fetch(`https://api.youversion.com/v1/verse_of_the_days/${dayOfYear}`, { headers: H });
+  if (!v.ok) return json({ error: `votd ${v.status}` }, 200);
+  const passage = (await v.json()).passage_id as string;
+
+  const p = await fetch(`https://api.youversion.com/v1/bibles/${BSB}/passages/${encodeURIComponent(passage)}?format=text`, { headers: H });
+  if (!p.ok) return json({ error: `passage ${p.status}` }, 200);
+  const pj = await p.json();
+  let ref = String(pj.reference ?? passage), text = String(pj.content ?? "").replace(/\s+/g, " ").trim(), version = "BSB";
+
+  const esv = Deno.env.get("ESV_API_KEY") || await cfg("esv_key");
+  if (esv) {
+    const u = "https://api.esv.org/v3/passage/text/?" + new URLSearchParams({
+      q: ref, "include-passage-references": "false", "include-verse-numbers": "false", "include-first-verse-numbers": "false",
+      "include-footnotes": "false", "include-headings": "false", "include-short-copyright": "false", "indent-poetry": "false",
+    });
+    try {
+      const r = await fetch(u, { headers: { Authorization: `Token ${esv}` } });
+      if (r.ok) {
+        const j = await r.json();
+        const t = String((j.passages ?? [])[0] ?? "").replace(/\s+/g, " ").trim();
+        if (t) { text = t; ref = j.canonical ?? ref; version = "ESV"; }
+      }
+    } catch { /* keep BSB */ }
+  }
   if (!text) return json({ error: "empty" }, 200);
-  const value = { date: today, ref: j.canonical ?? ref, text };
+  const value = { date: today, ref, text, version };
   await db.from("jarvis_cache").upsert({ key: "verse", value, updated_at: new Date().toISOString() });
   return json(value);
 });
