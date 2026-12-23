@@ -7,8 +7,10 @@
   var TZ = "America/New_York";
   var CODE_KEY = "cc_code"; // shared with Chore Royale (same site), so one family code unlocks both
   var KID_COLOR = { Zelda: "var(--zelda)", Lily: "var(--lily)", Titus: "var(--titus)" };
+  var WHO_COLOR = { adam: "var(--adam)", hannah: "var(--hannah)" };
   var KID_IMG = { Zelda: "img/zelda.jpg", Lily: "img/lily.jpg", Titus: "img/titus.jpg" };
-  var TABS = [["today", "Today"], ["lunch", "Lunch"], ["adam", "Adam"], ["hannah", "Hannah"], ["lists", "Lists"], ["chores", "Chores"]];
+  var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["plan", "Plan"], ["chores", "Chores"]];
+  var SUBTABS = [["lunch", "Lunch"], ["lists", "Lists"]];
 
   var S = {
     code: localStorage.getItem(CODE_KEY) || "",
@@ -16,8 +18,10 @@
     data: null, cal: null, wx: null,
     dayOffset: { adam: 0, hannah: 0 },
     pending: {}, gateErr: "", calErr: "", wxErr: "",
-    noteDraft: { forget: { wds: [] }, after: { wds: [] } }
+    noteDraft: { forget: { wds: [] }, after: { wds: [] } },
+    sub: "lunch", lunchEdit: null, lunchEditUntil: 0
   };
+  if (S.tab === "lunch" || S.tab === "lists") { S.sub = S.tab; S.tab = "plan"; }
   if (!TABS.some(function (t) { return t[0] === S.tab; })) S.tab = "today";
 
   // ---------- helpers ----------
@@ -197,8 +201,33 @@
   function afterLines(day, kid) {
     var id = kid ? kid.id : null;
     return notesFor("after", day, id).concat(kid ? notesFor("event", day, id) : []).map(noteText)
-      .concat(kid ? kidEvents(day, kid).map(function (e) { return evText(e, kid); }) : pickups(day).map(function (e) { return evText(e); }));
+      .concat(kid ? kidEvents(day, kid).map(function (e) { return evText(e, kid); }) : pickups(day).filter(function (e) {
+        // a pickup naming a kid shows as that kid's pickup time instead
+        return !((S.data && S.data.kids) || []).some(function (k) { return new RegExp("\\b" + k.name + "\\b", "i").test(e.title); });
+      }).map(function (e) { return evText(e); }));
   }
+  // Pickup time for one kid: a "Pickup <kid>" calendar event, an after-school club, or the kid's usual time.
+  function pickupFor(day, kid) {
+    if (!schoolDay(day)) return null;
+    var re = new RegExp("\\b" + kid.name + "\\b", "i");
+    var ev = pickups(day).filter(function (e) { return re.test(e.title); })[0];
+    if (ev) return { at: ev.start, why: /club/i.test(ev.title) ? "club" : "" };
+    var n = notesFor("after", day, kid.id).filter(function (x) { return x.at && /club|pick\s*-?\s*up/i.test(x.title); })[0];
+    if (n) return { at: n.at, why: /club/i.test(n.title) ? "club" : "" };
+    var club = kidEvents(day, kid).filter(function (e) { return /club/i.test(e.title); })[0];
+    if (club) return { at: club.end || club.start, why: "club" };
+    return kid.pickup ? { at: kid.pickup, why: "" } : null;
+  }
+  function pickupText(p) { return p ? "Pickup " + hm12(p.at).replace(" PM", "").replace(" AM", "") + (p.why ? " (" + p.why + ")" : "") : ""; }
+  // Whose event is it: a kid named in the title, else the calendar it came from.
+  function whoOf(e, feedName) {
+    var kids = (S.data && S.data.kids) || [];
+    var k = kids.filter(function (x) { return new RegExp("\\b" + x.name + "\\b", "i").test(e.title); })[0];
+    if (k) return { name: k.name, color: KID_COLOR[k.name] };
+    if (WHO_COLOR[feedName]) return { name: feedName === "adam" ? "Adam" : "Hannah", color: WHO_COLOR[feedName] };
+    return null;
+  }
+  function lunchWord(day, kid) { var b = isBuying(day, kid.id); return h("span", { cls: "lw" + (b ? " buy" : ""), text: b ? "Buying" : "Packing" }); }
   function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : ""); }
   function inMorning() {
     var w = CFG.morningWindow || ["05:30", "08:00"], now = nowHM();
@@ -233,10 +262,10 @@
   // The next thing on Adam's and Hannah's calendars today.
   function nextUpCard() {
     var t = today(), now = nowHM(), body = [];
-    [["adam", "Adam"], ["hannah", "Hannah"]].forEach(function (p) {
+    [["hannah", "Hannah"], ["adam", "Adam"]].forEach(function (p) {
       var next = eventsOn(p[0], t).filter(function (e) { return !e.allDay && (e.end || e.start) > now; })[0];
       body.push(h("div", { cls: "ev" }, [
-        h("div", { cls: "t", text: p[1] }),
+        h("div", { cls: "t", style: "color:" + WHO_COLOR[p[0]], text: p[1] }),
         h("div", { cls: "w" }, next ? [h("div", { text: next.title }), h("div", { cls: "loc", text: (next.start <= now ? "Now, until " + hm12(next.end) : hm12(next.start)) + (next.location ? ", " + next.location : "") })]
           : [h("div", { cls: "dim", text: feedNote(p[0]) || "Nothing else today" })])
       ]));
@@ -251,32 +280,6 @@
       return h("div", { cls: "cd" }, [h("div", { cls: "cd-n", text: String(n) }), h("div", null, [h("div", { cls: "cd-t", text: c.title }), h("div", { cls: "cd-d", text: n === 0 ? "Today" : n === 1 ? "day to go" : "days to go" })])]);
     }) : [h("div", { cls: "empty", text: "No countdowns yet. Add one under Lists." })];
     return card("Countdowns", body);
-  }
-
-  function seg(day, kid) {
-    var buy = isBuying(day, kid.id);
-    return h("div", { cls: "seg" }, [
-      h("button", { cls: "pack" + (!buy ? " on" : ""), text: "Packing", onclick: function () { setLunch(day, kid.id, "pack"); } }),
-      h("button", { cls: "buy" + (buy ? " on" : ""), text: "Buying", onclick: function () { setLunch(day, kid.id, "buy"); } })
-    ]);
-  }
-
-  function lunchCard(day) {
-    var kids = (S.data && S.data.kids) || [];
-    var title = day === today() ? "Lunch today" : "Lunch " + dayLabel(day).toLowerCase();
-    if (!schoolDay(day)) { var off = schoolInfo(day); return card(title, [h("div", { cls: "empty", text: off ? "No school: " + off.label + "." : "No school." })]); }
-    var half = schoolInfo(day);
-    var body = kids.map(function (k) {
-      var menu = menuFor(k, day);
-      var nameLine = h("div", { cls: "nm", style: "color:" + (KID_COLOR[k.name] || "var(--ink)") }, [k.name, hairUp(k, day) ? h("span", { cls: "badge hair", text: "Hair up" }) : null]);
-      return h("div", { cls: "kid" }, [
-        h("img", { src: KID_IMG[k.name] || "", alt: "" }),
-        h("div", { style: "flex:1;min-width:0" }, [nameLine, h("div", { cls: "sub", text: menu ? menu : (k.school ? "Menu not posted yet" : "") })]),
-        seg(day, k)
-      ]);
-    });
-    if (half && half.kind === "half") body.unshift(h("div", { cls: "banner", text: half.label }));
-    return card(title, body);
   }
 
   function eventRow(e, day) {
@@ -295,19 +298,6 @@
     if (f.status === "not_set") return "Calendar not connected yet.";
     if (f.status === "error") return "Couldn't refresh this calendar; showing the last copy.";
     return null;
-  }
-
-  function familyCard() {
-    var t = today();
-    var dress = dressDay(t);
-    var evs = eventsOn("family", t).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)); });
-    var later = evs.filter(function (e) { return e.allDay || e.start >= "12:00"; });
-    var body = [];
-    if (dress.length) body.push(h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }));
-    var note = feedNote("family");
-    if (later.length) body = body.concat(later.map(function (e) { return eventRow(e, t); }));
-    else body.push(h("div", { cls: "empty", text: note || "Nothing on the family calendar this afternoon." }));
-    return card("Afternoon plans", body);
   }
 
   function tomorrowCard() {
@@ -404,14 +394,15 @@
         var k = ((S.data && S.data.kids) || []).filter(function (x) { return x.id === n.kid_id; })[0];
         var e = { date: d, start: n.at, end: null, allDay: !n.at, title: (k ? k.name + ": " : "") + n.title, location: "" };
         if (skip && skip(e)) return;
-        evs.push({ e: e, who: "family" });
+        evs.push({ e: e, who: "family", person: k ? { name: k.name, color: KID_COLOR[k.name] } : null });
       });
       evs.sort(function (a, b) { return (a.e.allDay ? "00:00" : a.e.start).localeCompare(b.e.allDay ? "00:00" : b.e.start); });
       if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
       if (!evs.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
       evs.forEach(function (x) {
-        var row = eventRow(x.e, d);
-        if (x.who !== "family") row.querySelector(".w").appendChild(h("div", { cls: "loc", text: { adam: "Adam", hannah: "Hannah", kids: "Kids" }[x.who] }));
+        var row = eventRow(x.e, d), p = x.person !== undefined ? x.person : whoOf(x.e, x.who);
+        row.classList.add("who");
+        if (p) { row.style.setProperty("--who", p.color); row.querySelector(".w").appendChild(h("div", { cls: "pn", style: "color:" + p.color, text: p.name })); }
         body.push(row);
       });
     });
@@ -450,17 +441,17 @@
   }
 
   // ---------- morning mode (school days, 5:30 to 8:00): one glance, no tapping ----------
-  function kidMorningRow(k, t, dress) {
+  function kidMorningRow(k, t) {
     var badges = [];
     if (hairUp(k, t)) badges.push(h("span", { cls: "badge hair", text: "Hair up" }));
-    var fg = notesFor("forget", t, k.id).map(noteText), af = afterLines(t, k);
+    var fg = notesFor("forget", t, k.id).map(noteText), pu = pickupFor(t, k);
     var lines = [];
     if (fg.length) lines.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") }));
-    if (af.length) lines.push(h("div", { cls: "af", text: "After school: " + af.join(", ") }));
+    if (pu) lines.push(h("div", { cls: "af", text: pickupText(pu) }));
     return h("div", { cls: "kid kidm" }, [
       h("img", { src: KID_IMG[k.name] || "", alt: "" }),
       h("div", { style: "flex:1;min-width:0" }, [h("div", { cls: "nm", style: "color:" + (KID_COLOR[k.name] || "var(--ink)") }, [k.name].concat(badges))].concat(lines)),
-      seg(t, k)
+      lunchWord(t, k)
     ]);
   }
   function morningKidsCard() {
@@ -471,7 +462,7 @@
     var fgAll = notesFor("forget", t, null).map(noteText), afAll = afterLines(t, null);
     if (fgAll.length) body.push(h("div", { cls: "fg big", text: "Don't forget: " + fgAll.join(", ") }));
     if (afAll.length) body.push(h("div", { cls: "af big", text: afAll.join(", ") }));
-    kids.forEach(function (k) { body.push(kidMorningRow(k, t, dress)); });
+    kids.forEach(function (k) { body.push(kidMorningRow(k, t)); });
     return card("This morning", body, "mkids");
   }
   function dropoffText() {
@@ -482,43 +473,29 @@
     var temp = Math.round(w.hourly.temperature_2m[i]), rain = Math.max(w.hourly.precipitation_probability[i] || 0, w.hourly.precipitation_probability[i + 1] || 0);
     return "Drop-off " + temp + "\u00b0. " + (temp < 45 ? "Heavy coats." : temp < 60 ? "Grab a jacket." : "No jacket.") + (rain >= 40 ? " Umbrella." : "");
   }
-  function dropoffWxCard() {
-    var w = S.wx; if (!w || !w.hourly) return null;
-    var steps = CFG.morning || [], leave = (steps.filter(function (x) { return x.leave; })[0] || { at: "07:20" }).at;
-    var H = +leave.slice(0, 2), want = today() + "T" + (H < 10 ? "0" : "") + H + ":00", i = w.hourly.time.indexOf(want);
-    if (i < 0) return null;
-    var temp = Math.round(w.hourly.temperature_2m[i]), rain = Math.max(w.hourly.precipitation_probability[i] || 0, w.hourly.precipitation_probability[i + 1] || 0);
-    var tips = [];
-    if (temp < 45) tips.push("Heavy coats."); else if (temp < 60) tips.push("Grab a jacket."); else tips.push("No jacket needed.");
-    if (rain >= 40) tips.push("Bring an umbrella.");
-    var cls = temp < 65 ? "cold" : temp < 85 ? "warm" : "hot";
-    return h("section", { cls: "card dropwx " + cls }, [
-      h("h2", { text: "At drop-off" }),
-      h("div", { cls: "dw-row" }, [h("div", { cls: "dw-temp", text: temp + "\u00b0" }), h("div", { cls: "dw-tip", text: tips.join(" ") })])
-    ]);
-  }
   function viewMorning() {
     var t = today();
     var timer = morningTimer(true), al = alerts();
     if (timer && al) { al.classList.add("in-timer"); timer.appendChild(al); }
     var top = [timer || al].filter(Boolean);
-    var grid = h("div", { cls: "grid-m" }, [
-      h("div", { cls: "col" }, [morningKidsCard(), verseCard(true)]),
-      h("div", { cls: "col" }, [plansCard("Today's schedule", [t], function (e) {
-        // kid activities and pickups are already on the kid rows
-        if (e.allDay) return false;
-        if (PICKUP.test(e.title)) return true;
-        return ((S.data && S.data.kids) || []).some(function (k) { return new RegExp("\\b" + k.name + "\\b", "i").test(e.title); });
-      })])
-    ]);
+    var sched = plansCard("Today's schedule", [t], function (e) { return !e.allDay && PICKUP.test(e.title); });
+    // Phone: kids, then the schedule, then the verse. Tablet: verse under the kids.
+    var grid = window.innerWidth <= 860
+      ? h("div", { cls: "col" }, [morningKidsCard(), sched, verseCard(true)])
+      : h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [morningKidsCard(), verseCard(true)]), h("div", { cls: "col" }, [sched])]);
     return h("div", { cls: "stack" }, top.concat([grid]));
   }
   function afterSchoolCard(day) {
     var kids = (S.data && S.data.kids) || [], body = [];
     afterLines(day, null).forEach(function (x) { body.push(h("div", { cls: "af big", text: x })); });
     kids.forEach(function (k) {
-      var af = afterLines(day, k);
-      if (af.length) body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }), h("div", { cls: "w", text: af.join(", ") })]));
+      var pu = pickupFor(day, k);
+      var act = notesFor("after", day, k.id).filter(function (n) { return !/club|pick\s*-?\s*up/i.test(n.title); }).map(noteText)
+        .concat(notesFor("event", day, k.id).map(noteText))
+        .concat(kidEvents(day, k).filter(function (e) { return !/club/i.test(e.title); }).map(function (e) { return evText(e, k); }));
+      if (!pu && !act.length) return;
+      body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }),
+        h("div", { cls: "w" }, [pu ? h("div", { text: pickupText(pu) }) : null, act.length ? h("div", { cls: "loc", text: act.join(", ") }) : null])]));
     });
     return body.length ? card("After school", body) : null;
   }
@@ -527,14 +504,47 @@
     if (!schoolDay(today())) return viewWeekend();
     if (inMorning() || /[?&]morning\b/.test(location.search)) return viewMorning();
     var top = [morningTimer(), alerts()].filter(Boolean);
+    // After drop-off: lunches are packed and kids are dressed, so the middle is the rest of today's schedule.
     var grid = h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch" }, [lunchCard(today())]),
-      h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), familyCard(), tomorrowCard()])
+      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return (!e.allDay && PICKUP.test(e.title)) || (!e.allDay && e.end && e.end <= nowHM()); })]),
+      h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), tomorrowCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
   }
 
+  // "Get ready" flags: an upcoming event that matches one of the person's prep rules, shown a few days ahead.
+  function prepFor(name) {
+    var t = today(), out = [];
+    ((S.data && S.data.prep) || []).filter(function (r) { return r.person === name; }).forEach(function (r) {
+      var re = new RegExp("\\b" + r.match.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i");
+      for (var i = 0; i <= r.days_before; i++) {
+        var d = addDays(t, i);
+        eventsOn(name, d).concat(eventsOn("family", d)).forEach(function (e) {
+          if (re.test(e.title) && !out.some(function (x) { return x.e.title === e.title && x.d === d; })) out.push({ e: e, d: d, r: r, n: i });
+        });
+      }
+    });
+    return out.sort(function (a, b) { return a.d.localeCompare(b.d); });
+  }
+  function prepCard(name) {
+    var list = prepFor(name);
+    if (!list.length) return null;
+    return card("Get ready", list.map(function (x) {
+      return h("div", { cls: "prep" }, [h("div", { cls: "pt", text: x.r.note }),
+        h("div", { cls: "dim", text: x.e.title + ", " + (x.n === 0 ? "today" : x.n === 1 ? "tomorrow" : DAYS[dow(x.d)]) + (x.e.allDay ? "" : " " + hm12(x.e.start)) })]);
+    }));
+  }
+  function weekCard(name) {
+    var t = today(), body = [];
+    for (var i = 1; i <= 7; i++) {
+      var d = addDays(t, i), evs = eventsOn(name, d).filter(function (e) { return !e.allDay; }), all = eventsOn(name, d).filter(function (e) { return e.allDay; });
+      var bits = all.map(function (e) { return e.title; }).concat(evs.slice(0, 3).map(function (e) { return e.title + " " + hm12(e.start).replace(":00", ""); }));
+      if (evs.length > 3) bits.push("+" + (evs.length - 3) + " more");
+      body.push(h("div", { cls: "ev wk" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: bits.length ? "wk-line" : "wk-line dim", text: bits.length ? bits.join(". ") : "Open" })])]));
+    }
+    return card("Next 7 days", body);
+  }
   function viewPerson(name, label) {
     var off = S.dayOffset[name], day = addDays(today(), off);
     var evs = eventsOn(name, day), note = feedNote(name);
@@ -544,36 +554,73 @@
       h("button", { text: "\u203a", disabled: off >= 7, "aria-label": "Next day", onclick: function () { S.dayOffset[name] = Math.min(7, off + 1); render(); } })
     ]);
     var body = [nav];
-    if (evs.length) body = body.concat(evs.map(function (e) { return eventRow(e, day); }));
+    if (evs.length) body = body.concat(evs.map(function (e) { var r = eventRow(e, day); r.classList.add("who"); r.style.setProperty("--who", WHO_COLOR[name]); return r; }));
     else body.push(h("div", { cls: "empty", text: note || "Nothing on the calendar." }));
-    var fam = eventsOn("family", day);
     return h("div", { cls: "grid2" }, [
       card(label + "'s schedule", body),
-      card("Family", fam.length ? fam.map(function (e) { return eventRow(e, day); }) : [h("div", { cls: "empty", text: feedNote("family") || "Nothing on the family calendar." })])
+      h("div", { cls: "col" }, [prepCard(name), weekCard(name)].filter(Boolean))
     ]);
   }
 
+
+  // Lunch planning. Read-only until someone picks whose lunches to change, so a stray tap can't flip anything.
+  // Editing turns itself off after 3 minutes.
+  function lunchEditing() { if (S.lunchEdit && Date.now() > S.lunchEditUntil) S.lunchEdit = null; return S.lunchEdit; }
+  function likedOnMenu(kid, menu) {
+    if (!menu) return [];
+    return ((S.data && S.data.food) || []).filter(function (f) { return f.kid_id === kid.id && f.likes && menu.toLowerCase().indexOf(f.food) >= 0; }).map(function (f) { return f.food; });
+  }
   function viewLunch() {
-    var kids = (S.data && S.data.kids) || [], t = today();
+    var kids = (S.data && S.data.kids) || [], t = today(), ed = lunchEditing();
+    var pick = h("div", { cls: "lpick" }, [h("span", { cls: "dim", text: ed ? "Tap a day to switch." : "Change lunches for:" })]
+      .concat(kids.map(function (k) {
+        return h("button", { cls: ed === k.id ? "on" : "", style: "color:" + KID_COLOR[k.name], text: k.name, onclick: function () { S.lunchEdit = ed === k.id ? null : k.id; S.lunchEditUntil = Date.now() + 180000; render(); } });
+      })).concat([ed ? h("button", { cls: "done", text: "Done", onclick: function () { S.lunchEdit = null; render(); } }) : null]));
     var head = h("tr", null, [h("th", { text: "Day" }), h("th", { text: "Menu" })].concat(kids.map(function (k) { return h("th", { text: k.name, style: "color:" + (KID_COLOR[k.name] || "") }); })));
     var rows = [], d = t, prevWeek = null;
-    for (var i = 0; i < 42; i++, d = addDays(d, 1)) {
+    for (var i = 0; i < 35; i++, d = addDays(d, 1)) {
       if (dow(d) === 0 || dow(d) === 6) continue;
       var info = schoolInfo(d);
       var wk = Math.floor((Date.parse(d) / 864e5 + 3) / 7);
-      var menus = [];
-      kids.forEach(function (k) { var m = menuFor(k, d); if (m && menus.indexOf(m) < 0) menus.push(m); });
-      var day = d;
+      var menus = [], likes = [];
+      kids.forEach(function (k) {
+        var m = menuFor(k, d); if (m && menus.indexOf(m) < 0) menus.push(m);
+        var l = likedOnMenu(k, m); if (l.length) likes.push(h("span", { style: "color:" + KID_COLOR[k.name], text: k.name + " likes " + l.join(", ") }));
+      });
+      var day = d, off = info && info.kind === "off";
+      var menuCell = h("td", { cls: "dim", colspan: off ? String(kids.length + 1) : null }, [info ? info.label + (menus.length ? ". " : "") : "", menus.join(" / "),
+        likes.length ? h("div", { cls: "likes" }, likes) : null]);
       rows.push(h("tr", { cls: (day === t ? "today" : "") + (prevWeek != null && wk !== prevWeek ? " wk" : "") }, [
-        h("td", { cls: "d", text: shortDate(day) }),
-        h("td", { cls: "dim", colspan: info && info.kind === "off" ? String(kids.length + 1) : null, text: info ? info.label + (menus.length ? ". " + menus.join(" / ") : "") : menus.join(" / ") })
-      ].concat(info && info.kind === "off" ? [] : kids.map(function (k) {
+        h("td", { cls: "d", text: shortDate(day) }), menuCell
+      ].concat(off ? [] : kids.map(function (k) {
         var buy = isBuying(day, k.id);
-        return h("td", { style: "width:96px" }, [h("button", { cls: "pill" + (buy ? " buy" : ""), text: buy ? "Buying" : "Packing", onclick: function () { setLunch(day, k.id, buy ? "pack" : "buy"); } })]);
+        if (ed !== k.id) return h("td", { cls: "lc" }, [lunchWord(day, k)]);
+        return h("td", { cls: "lc" }, [h("button", { cls: "pill" + (buy ? " buy" : ""), text: buy ? "Buying" : "Packing", onclick: function () { S.lunchEditUntil = Date.now() + 180000; setLunch(day, k.id, buy ? "pack" : "buy"); } })]);
       }))));
       prevWeek = wk;
     }
-    return card("Lunch, next six weeks", [h("div", { cls: "muted", style: "margin-bottom:8px;font-size:15px", text: "Everyone packs unless marked Buying. Tap to switch." }), h("table", { cls: "month" }, [head].concat(rows))]);
+    return h("div", { cls: "lgrid" }, [
+      card("Lunch, next five weeks", [pick, h("table", { cls: "month" + (ed ? " editing" : "") }, [head].concat(rows))]),
+      foodCard()
+    ]);
+  }
+  function setFood(kid, food, likes) { rpc("jarvis_food_set", { p_code: S.code, p_kid: kid, p_food: food, p_likes: likes }).then(loadData, loadData); }
+  function removeFood(f) { S.data.food = S.data.food.filter(function (x) { return x !== f; }); render(); rpc("jarvis_food_remove", { p_code: S.code, p_id: f.id }).then(loadData, loadData); }
+  function foodCard() {
+    var kids = (S.data && S.data.kids) || [], food = (S.data && S.data.food) || [], body = [];
+    kids.forEach(function (k) {
+      var mine = food.filter(function (f) { return f.kid_id === k.id; });
+      var chip = function (f) { return h("button", { cls: "fchip" + (f.likes ? " yes" : " no"), text: f.food + "  \u00d7", "aria-label": "Remove " + f.food, onclick: function () { removeFood(f); } }); };
+      body.push(h("div", { cls: "fkid" }, [h("div", { cls: "nm", style: "color:" + KID_COLOR[k.name], text: k.name }),
+        h("div", { cls: "frow" }, [h("span", { cls: "fl", text: "Likes" })].concat(mine.filter(function (f) { return f.likes; }).map(chip))),
+        h("div", { cls: "frow" }, [h("span", { cls: "fl", text: "Won't eat" })].concat(mine.filter(function (f) { return !f.likes; }).map(chip)))]));
+    });
+    var sel = h("select", null, kids.map(function (k) { return h("option", { value: k.id, text: k.name }); }));
+    var inp = h("input", { type: "text", placeholder: "Pizza", maxlength: "40" });
+    var go = function (likes) { var v = inp.value.trim(); if (!v) return; inp.value = ""; setFood(sel.value, v, likes); };
+    body.push(h("div", { cls: "add" }, [sel, inp]));
+    body.push(h("div", { cls: "add" }, [h("button", { text: "Likes", onclick: function () { go(true); } }), h("button", { text: "Won't eat", onclick: function () { go(false); } })]));
+    return card("School lunch likes", body);
   }
 
   // Voice entry: tap, speak, and the words are added. Uses the browser's own speech recognition
@@ -683,6 +730,13 @@
     ]);
   }
 
+  function viewPlan() {
+    var bar = h("div", { cls: "subtabs" }, SUBTABS.map(function (t) {
+      return h("button", { cls: S.sub === t[0] ? "on" : "", text: t[1], onclick: function () { S.sub = t[0]; S.lunchEdit = null; render(); } });
+    }));
+    return h("div", { cls: "stack" }, [bar, S.sub === "lists" ? viewLists() : viewLunch()]);
+  }
+
   var choreFrame = null;
   function viewChores() {
     if (!choreFrame) choreFrame = h("iframe", { cls: "chores-frame", src: CFG.choreUrl, title: "Chore Royale" });
@@ -725,10 +779,9 @@
     if (focused && focused.tagName === "INPUT" && focused.value && view.contains(focused)) return; // don't wipe what someone is typing
     var next;
     if (!S.code) next = viewGate();
-    else if (S.tab === "lunch") next = viewLunch();
+    else if (S.tab === "plan") next = viewPlan();
     else if (S.tab === "adam") next = viewPerson("adam", "Adam");
     else if (S.tab === "hannah") next = viewPerson("hannah", "Hannah");
-    else if (S.tab === "lists") next = viewLists();
     else if (S.tab === "chores") next = viewChores();
     else next = viewToday();
     if (view.firstChild === next) return;

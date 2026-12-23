@@ -30,6 +30,8 @@ When the user shares a school newsletter, church bulletin, flyer, email or notes
 - countdown: big things the kids look forward to (field trip, last day of school, vacation).
 - todo: one-off household tasks for the shared to-do list.
 Use who = the kid's name when it applies to one child, or "everyone". Always include source (e.g. "School newsletter, Jan 5").
+School lunch: kids pack unless marked buying. Use lunch_plan to see menus, choices and each kid's food likes, set_lunch to mark buying or packing, and set_food to record foods a kid likes or won't eat. When asked to plan lunches, mark buying on days the menu has something that kid likes and nothing they won't eat, then report what you set.
+Get-ready reminders: prep_rules adds a rule like "Book club, 3 days before: finish the book"; the tablet then flags matching calendar events ahead of time on that person's page.
 Before adding, call list_items for that range to avoid duplicates. Show the user a short list of what you plan to add and add it once they agree, unless they asked you to just add it. Skip general announcements, fundraising pitches and anything already past. Dates are Eastern time; today is given by family_info.`;
 async function instructions() {
   const { data } = await db.from("jarvis_config").select("value").eq("key", "mcp_instructions").maybeSingle();
@@ -73,6 +75,43 @@ const TOOLS = [
     name: "list_items",
     description: "List what Jarvis already has (special days, reminders, plans, events, countdowns) between two dates, plus weekly repeats.",
     inputSchema: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } } },
+  },
+  {
+    name: "lunch_plan",
+    description: "School days between two dates with each school's lunch menu, whether each kid is buying or packing, and each kid's food likes and dislikes.",
+    inputSchema: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } } },
+  },
+  {
+    name: "set_lunch",
+    description: "Mark kids as buying or packing lunch on given dates.",
+    inputSchema: {
+      type: "object",
+      properties: { items: { type: "array", items: { type: "object", properties: {
+        who: { type: "string", description: "Kid's first name" }, date: { type: "string", description: "YYYY-MM-DD" }, choice: { type: "string", enum: ["buy", "pack"] } }, required: ["who", "date", "choice"] } } },
+      required: ["items"],
+    },
+  },
+  {
+    name: "set_food",
+    description: "Record foods a kid likes or won't eat (used to decide school lunch). likes=true, likes=false, or remove=true to forget it.",
+    inputSchema: {
+      type: "object",
+      properties: { items: { type: "array", items: { type: "object", properties: {
+        who: { type: "string" }, food: { type: "string", description: "Simple words that appear in menus, e.g. 'pizza'" }, likes: { type: "boolean" }, remove: { type: "boolean" } }, required: ["who", "food"] } } },
+      required: ["items"],
+    },
+  },
+  {
+    name: "prep_rules",
+    description: "List, add or remove get-ready rules. A rule flags a calendar event whose title contains `match` on that person's page, days_before days ahead, with a note of what to do.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "add", "remove"] },
+        person: { type: "string", enum: ["hannah", "adam"] }, match: { type: "string" }, days_before: { type: "number" }, note: { type: "string" }, id: { type: "string" },
+      },
+      required: ["action"],
+    },
   },
   {
     name: "remove_item",
@@ -149,12 +188,77 @@ async function removeItem(id: string) {
   return { removed: !!b.data?.length };
 }
 
+const isSchoolDay = (d: string, off: Set<string>) => { const w = new Date(d + "T12:00:00Z").getUTCDay(); return w >= 1 && w <= 5 && !off.has(d); };
+async function lunchPlan(from?: string, to?: string) {
+  const f = isDate(from) ? from! : today(), t = isDate(to) ? to! : addDays(f, 30);
+  const [{ data: info }, { data: menu }, { data: lunch }, { data: food }, { data: cal }] = await Promise.all([
+    db.from("jarvis_kid_info").select("kid_id,school"),
+    db.from("jarvis_menu").select("day,school,items").gte("day", f).lte("day", t),
+    db.from("jarvis_lunch").select("day,kid_id,choice").gte("day", f).lte("day", t),
+    db.from("jarvis_food").select("kid_id,food,likes"),
+    db.from("jarvis_school_calendar").select("day,kind,label").gte("day", f).lte("day", t),
+  ]);
+  const off = new Set((cal ?? []).filter((c: any) => c.kind === "off").map((c: any) => c.day));
+  const kids = Object.entries(NAMES).map(([id, name]) => ({ id, name, school: (info ?? []).find((r: any) => r.kid_id === id)?.school ?? null }));
+  const days = [];
+  for (let d = f; d <= t; d = addDays(d, 1)) {
+    if (!isSchoolDay(d, off)) continue;
+    days.push({ date: d, kids: kids.map((k) => ({ who: k.name, menu: (menu ?? []).find((m: any) => m.day === d && m.school === k.school)?.items ?? null,
+      lunch: (lunch ?? []).some((l: any) => l.day === d && l.kid_id === k.id && l.choice === "buy") ? "buying" : "packing" })) });
+  }
+  const prefs = kids.map((k) => ({ who: k.name, likes: (food ?? []).filter((x: any) => x.kid_id === k.id && x.likes).map((x: any) => x.food),
+    wont_eat: (food ?? []).filter((x: any) => x.kid_id === k.id && !x.likes).map((x: any) => x.food) }));
+  return { from: f, to: t, note: days.some((d) => d.kids.some((k) => k.menu)) ? undefined : "No menus posted for these dates yet.", food: prefs, days };
+}
+async function setLunch(items: any[]) {
+  const done: string[] = [], skipped: string[] = [];
+  for (const it of items ?? []) {
+    const kid = KIDS[String(it.who ?? "").toLowerCase().trim()];
+    if (!kid || !isDate(it.date) || !["buy", "pack"].includes(it.choice)) { skipped.push(`${it.who} ${it.date}: need a kid, date and buy/pack`); continue; }
+    await db.from("jarvis_lunch").delete().eq("day", it.date).eq("kid_id", kid);
+    if (it.choice === "buy") await db.from("jarvis_lunch").insert({ day: it.date, kid_id: kid, choice: "buy" });
+    done.push(`${NAMES[kid]} ${it.date}: ${it.choice === "buy" ? "buying" : "packing"}`);
+  }
+  return { set: done, skipped };
+}
+async function setFood(items: any[]) {
+  const done: string[] = [], skipped: string[] = [];
+  for (const it of items ?? []) {
+    const kid = KIDS[String(it.who ?? "").toLowerCase().trim()], food = String(it.food ?? "").trim().toLowerCase();
+    if (!kid || !food) { skipped.push(`${it.who} ${it.food}: need a kid and a food`); continue; }
+    if (it.remove) { await db.from("jarvis_food").delete().eq("kid_id", kid).eq("food", food); done.push(`${NAMES[kid]}: forgot ${food}`); continue; }
+    if (typeof it.likes !== "boolean") { skipped.push(`${food}: say likes true or false`); continue; }
+    await db.from("jarvis_food").upsert({ kid_id: kid, food, likes: it.likes }, { onConflict: "kid_id,food" });
+    done.push(`${NAMES[kid]} ${it.likes ? "likes" : "won't eat"} ${food}`);
+  }
+  return { set: done, skipped };
+}
+async function prepRules(a: any) {
+  if (a.action === "add") {
+    if (!["hannah", "adam"].includes(a.person) || !a.match || !a.note) return { added: false, reason: "need person, match and note" };
+    const days = Math.min(14, Math.max(1, Number(a.days_before) || 3));
+    const { data } = await db.from("jarvis_prep").insert({ person: a.person, match: String(a.match).trim(), days_before: days, note: String(a.note).trim() }).select("id").single();
+    return { added: true, id: data?.id };
+  }
+  if (a.action === "remove") {
+    if (!/^[0-9a-f-]{36}$/i.test(a.id ?? "")) return { removed: false, reason: "bad id" };
+    const r = await db.from("jarvis_prep").delete().eq("id", a.id).select("id");
+    return { removed: !!r.data?.length };
+  }
+  const { data } = await db.from("jarvis_prep").select("id,person,match,days_before,note").order("created_at");
+  return { rules: data ?? [] };
+}
+
 async function callTool(name: string, args: any) {
   switch (name) {
     case "family_info": return await familyInfo();
     case "add_items": return await addItems(args?.items ?? []);
     case "list_items": return await listItems(args?.from, args?.to);
     case "remove_item": return await removeItem(args?.id);
+    case "lunch_plan": return await lunchPlan(args?.from, args?.to);
+    case "set_lunch": return await setLunch(args?.items ?? []);
+    case "set_food": return await setFood(args?.items ?? []);
+    case "prep_rules": return await prepRules(args ?? {});
     default: throw new Error(`Unknown tool ${name}`);
   }
 }
