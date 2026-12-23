@@ -163,7 +163,8 @@
     el.innerHTML = "";
     if (!S.code) return;
     if (!S.wx) { el.appendChild(h("div", { cls: "wx-sum", text: S.wxErr || "" })); return; }
-    var c = S.wx.current, d = S.wx.daily;
+    var c = S.wx.current, d = S.wx.daily, hi = d.temperature_2m_max[0];
+    el.className = hi < 50 ? "cold" : hi < 70 ? "mild" : hi < 85 ? "warm" : "hot";
     el.appendChild(h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }));
     el.appendChild(h("div", { cls: "wx-side" }, [
       h("div", { cls: "wx-sum", text: wxSummary(S.wx) }),
@@ -322,7 +323,59 @@
     return card("Verse of the day", [h("div", { cls: "vtext", text: v.text }), h("div", { cls: "vref", text: v.ref + " (ESV)" })]);
   }
 
+  // Weekends and days off: plans instead of lunch, and a look at the week ahead.
+  function plansCard(title, days) {
+    var body = [];
+    days.forEach(function (d) {
+      var evs = [];
+      ["family", "adam", "hannah"].forEach(function (f) {
+        eventsOn(f, d).forEach(function (e) { if (!/^(dress|spirit)\b/i.test(e.title)) evs.push({ e: e, who: f }); });
+      });
+      evs.sort(function (a, b) { return (a.e.allDay ? "00:00" : a.e.start).localeCompare(b.e.allDay ? "00:00" : b.e.start); });
+      if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
+      if (!evs.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
+      evs.forEach(function (x) {
+        var row = eventRow(x.e, d);
+        if (x.who !== "family") row.querySelector(".w").appendChild(h("div", { cls: "loc", text: x.who === "adam" ? "Adam" : "Hannah" }));
+        body.push(row);
+      });
+    });
+    return card(title, body);
+  }
+
+  function weekAheadCard() {
+    var t = today(), body = [], kids = (S.data && S.data.kids) || [], shown = 0;
+    for (var i = 1; i <= 7 && shown < 5; i++) {
+      var d = addDays(t, i), info = schoolInfo(d), wk = dow(d) >= 1 && dow(d) <= 5;
+      if (!wk) continue;
+      shown++;
+      var bits = [];
+      if (info) bits.push(info.kind === "off" ? "No school, " + info.label.toLowerCase() : info.label);
+      if (schoolDay(d)) {
+        var buyers = kids.filter(function (k) { return isBuying(d, k.id); }).map(function (k) { return k.name; });
+        bits.push(buyers.length ? "Buying: " + buyers.join(", ") : "All packing");
+        var hair = kids.filter(function (k) { return hairUp(k, d); }).map(function (k) { return k.name; });
+        if (hair.length) bits.push("Hair up: " + hair.join(", "));
+      }
+      var fam = eventsOn("family", d).length;
+      if (fam) bits.push(fam + (fam === 1 ? " family event" : " family events"));
+      body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
+    }
+    return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })]);
+  }
+
+  function viewWeekend() {
+    var t = today(), days = [t];
+    if (dow(t) === 6) days.push(addDays(t, 1));
+    return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
+      h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days)]),
+      h("div", { cls: "col c-plans" }, [weekAheadCard()])
+    ])]));
+  }
+
   function viewToday() {
+    if (!schoolDay(today())) return viewWeekend();
     var top = [morningTimer(), alerts()].filter(Boolean);
     var grid = h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
