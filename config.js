@@ -4,7 +4,9 @@ window.JARVIS_CONFIG = {
   choreUrl: "https://dustdingo.github.io/erickson-chore-chart/",
   lat: 32.9185, lon: -80.0220, // Hanahan, SC 29410
   schools: { menuNote: "Marrington Middle and Howe Hall AIMS" },
-  // School-morning timer: shown 6:15 to 7:35 on school days.
+  // Morning mode on school days: one glanceable screen from 5:30 to 8:00.
+  morningWindow: ["05:30", "08:00"],
+  // School-morning steps (the timer at the top).
   morning: [
     { at: "06:30", label: "Wake up" },
     { at: "07:10", label: "Brush teeth" },

@@ -15,7 +15,8 @@
     tab: (location.hash || "#today").slice(1),
     data: null, cal: null, wx: null,
     dayOffset: { adam: 0, hannah: 0 },
-    pending: {}, gateErr: "", calErr: "", wxErr: ""
+    pending: {}, gateErr: "", calErr: "", wxErr: "",
+    noteDraft: { forget: { wds: [] }, after: { wds: [] } }
   };
   if (!TABS.some(function (t) { return t[0] === S.tab; })) S.tab = "today";
 
@@ -136,6 +137,15 @@
     tIn.value = ""; dIn.value = "";
     rpc("jarvis_countdown_add", { p_code: S.code, p_title: t, p_day: d }).then(loadData, loadData);
   }
+  function addNote(kind, d) {
+    var title = d.title.value.trim(); if (!title) return;
+    var day = d.date.value || null, wds = d.wds.slice().sort();
+    if (!day && !wds.length) { d.msg.textContent = "Pick days of the week or a date."; return; }
+    var args = { p_code: S.code, p_kind: kind, p_kid: d.kid.value, p_title: title, p_day: day, p_weekdays: day ? null : wds, p_at: d.at ? d.at.value : "" };
+    S.noteDraft[kind] = { wds: [] };
+    rpc("jarvis_note_add", args).then(loadData, loadData);
+  }
+  function removeNote(n) { S.data.notes = S.data.notes.filter(function (x) { return x !== n; }); render(); rpc("jarvis_note_remove", { p_code: S.code, p_id: n.id }).then(loadData, loadData); }
   function removeCountdown(c) { rpc("jarvis_countdown_remove", { p_code: S.code, p_id: c.id }).then(loadData, loadData); }
 
   // ---------- calendar helpers ----------
@@ -146,6 +156,18 @@
     return hit.map(function (e) { return e.title.replace(/^dress\s*:\s*/i, ""); });
   }
   function hairUp(kid, day) { return (kid.hair_up_days || []).indexOf(isoDow(day)) >= 0; }
+  // "Don't forget" items and after-school plans: one date, or repeating weekdays. kidId null = everyone.
+  function notesFor(kind, day, kidId) {
+    return ((S.data && S.data.notes) || []).filter(function (n) {
+      if (n.kind !== kind || (n.kid_id || null) !== (kidId || null)) return false;
+      return n.day ? n.day === day : (n.weekdays || []).indexOf(isoDow(day)) >= 0;
+    });
+  }
+  function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : ""); }
+  function inMorning() {
+    var w = CFG.morningWindow || ["05:30", "08:00"], now = nowHM();
+    return schoolDay(today()) && now >= w[0] && now < w[1];
+  }
   function menuFor(kid, day) {
     if (!S.data || !kid.school) return null;
     var m = S.data.menu.filter(function (x) { return x.day === day && x.school === kid.school; })[0];
@@ -263,21 +285,24 @@
       body.push(h("div", { cls: "muted", text: buyers.length ? "Buying lunch: " + buyers.join(", ") + "." : "Everyone is packing lunch." }));
       var hair = kids.filter(function (k) { return hairUp(k, tm); }).map(function (k) { return k.name; });
       if (hair.length) body.push(h("div", { cls: "muted", text: "Hair up: " + hair.join(", ") + "." }));
+      var fg = notesFor("forget", tm, null).map(noteText);
+      kids.forEach(function (k) { notesFor("forget", tm, k.id).forEach(function (n) { fg.push(k.name + ": " + noteText(n)); }); });
+      if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     }
     eventsOn("family", tm).filter(function (e) { return !/^(dress|spirit)\b/i.test(e.title); }).forEach(function (e) { body.push(eventRow(e, tm)); });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
     return card("Tomorrow, " + DAYS[dow(tm)], body);
   }
 
-  function morningTimer() {
+  function morningTimer(full) {
     var t = today(), steps = CFG.morning || [];
     if (!schoolDay(t) || !steps.length) return null;
     var now = mins(nowHM()), leave = steps.filter(function (x) { return x.leave; })[0] || steps[steps.length - 1];
     var first = mins(steps[0].at) - 15, end = mins(leave.at) + 15;
-    if (now < first || now > end) return null;
-    var lm = mins(leave.at) - now, state = lm <= 0 ? "late" : lm <= 5 ? "soon" : "ok";
+    if (!full && (now < first || now > end)) return null;
+    var lm = mins(leave.at) - now, state = lm <= 0 ? (now > end ? "ok" : "late") : lm <= 5 ? "soon" : "ok";
     var next = steps.filter(function (x) { return mins(x.at) > now; })[0];
-    var big = lm <= 0 ? "Time to go!" : next && !next.leave ? next.label + " in " + (mins(next.at) - now) + " min" : "Leave in " + lm + " min";
+    var big = now > end ? "Have a great day!" : lm <= 0 ? "Time to go!" : next && !next.leave ? next.label + " in " + (mins(next.at) - now) + " min" : "Leave in " + lm + " min";
     var stepEls = steps.map(function (x) {
       var cls = "step" + (mins(x.at) <= now ? " done" : "") + (next === x ? " next" : "");
       return h("div", { cls: cls }, [h("div", { cls: "st", text: hm12(x.at) }), h("div", { cls: "sl", text: x.label })]);
@@ -292,7 +317,7 @@
     return h("section", { cls: "timer " + state }, [
       h("div", { cls: "tbig", text: big }),
       h("div", { cls: "tsteps" }, stepEls),
-      extras.length ? h("div", { cls: "textra", text: extras.join("   \u00b7   ") }) : null
+      !full && extras.length ? h("div", { cls: "textra", text: extras.join("   \u00b7   ") }) : null
     ]);
   }
 
@@ -374,13 +399,73 @@
     ])]));
   }
 
+  // ---------- morning mode (school days, 5:30 to 8:00): one glance, no tapping ----------
+  function kidMorningRow(k, t, dress) {
+    var badges = [];
+    if (hairUp(k, t)) badges.push(h("span", { cls: "badge hair", text: "Hair up" }));
+    var fg = notesFor("forget", t, k.id).map(noteText), af = notesFor("after", t, k.id).map(noteText);
+    var lines = [];
+    if (fg.length) lines.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") }));
+    if (af.length) lines.push(h("div", { cls: "af", text: "After school: " + af.join(", ") }));
+    return h("div", { cls: "kid kidm" }, [
+      h("img", { src: KID_IMG[k.name] || "", alt: "" }),
+      h("div", { style: "flex:1;min-width:0" }, [h("div", { cls: "nm", style: "color:" + (KID_COLOR[k.name] || "var(--ink)") }, [k.name].concat(badges))].concat(lines)),
+      seg(t, k)
+    ]);
+  }
+  function morningKidsCard() {
+    var t = today(), kids = (S.data && S.data.kids) || [], dress = dressDay(t), body = [];
+    var info = schoolInfo(t);
+    if (info && info.kind === "half") body.push(h("div", { cls: "banner", text: info.label }));
+    if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
+    var fgAll = notesFor("forget", t, null).map(noteText), afAll = notesFor("after", t, null).map(noteText);
+    if (fgAll.length) body.push(h("div", { cls: "fg big", text: "Don't forget: " + fgAll.join(", ") }));
+    if (afAll.length) body.push(h("div", { cls: "af big", text: afAll.join(", ") }));
+    kids.forEach(function (k) { body.push(kidMorningRow(k, t, dress)); });
+    return card("This morning", body, "mkids");
+  }
+  function dropoffWxCard() {
+    var w = S.wx; if (!w || !w.hourly) return null;
+    var steps = CFG.morning || [], leave = (steps.filter(function (x) { return x.leave; })[0] || { at: "07:20" }).at;
+    var H = +leave.slice(0, 2), want = today() + "T" + (H < 10 ? "0" : "") + H + ":00", i = w.hourly.time.indexOf(want);
+    if (i < 0) return null;
+    var temp = Math.round(w.hourly.temperature_2m[i]), rain = Math.max(w.hourly.precipitation_probability[i] || 0, w.hourly.precipitation_probability[i + 1] || 0);
+    var tips = [];
+    if (temp < 45) tips.push("Heavy coats."); else if (temp < 60) tips.push("Grab a jacket."); else tips.push("No jacket needed.");
+    if (rain >= 40) tips.push("Bring an umbrella.");
+    var cls = temp < 65 ? "cold" : temp < 85 ? "warm" : "hot";
+    return h("section", { cls: "card dropwx " + cls }, [
+      h("h2", { text: "At drop-off" }),
+      h("div", { cls: "dw-row" }, [h("div", { cls: "dw-temp", text: temp + "\u00b0" }), h("div", { cls: "dw-tip", text: tips.join(" ") })])
+    ]);
+  }
+  function viewMorning() {
+    var t = today();
+    var top = [morningTimer(true), alerts()].filter(Boolean);
+    var grid = h("div", { cls: "grid-m" }, [
+      h("div", { cls: "col" }, [morningKidsCard()]),
+      h("div", { cls: "col" }, [dropoffWxCard(), plansCard("Today's schedule", [t]), verseCard()])
+    ]);
+    return h("div", { cls: "stack" }, top.concat([grid]));
+  }
+  function afterSchoolCard(day) {
+    var kids = (S.data && S.data.kids) || [], body = [];
+    notesFor("after", day, null).forEach(function (n) { body.push(h("div", { cls: "af big", text: noteText(n) })); });
+    kids.forEach(function (k) {
+      var af = notesFor("after", day, k.id).map(noteText);
+      if (af.length) body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }), h("div", { cls: "w", text: af.join(", ") })]));
+    });
+    return body.length ? card("After school", body) : null;
+  }
+
   function viewToday() {
     if (!schoolDay(today())) return viewWeekend();
+    if (inMorning() || /[?&]morning\b/.test(location.search)) return viewMorning();
     var top = [morningTimer(), alerts()].filter(Boolean);
     var grid = h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
       h("div", { cls: "col c-lunch" }, [lunchCard(today())]),
-      h("div", { cls: "col c-plans" }, [familyCard(), tomorrowCard()])
+      h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), familyCard(), tomorrowCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
   }
@@ -460,6 +545,45 @@
     return card(title, body);
   }
 
+  var WD = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"]];
+  function noteWhen(n) {
+    if (n.day) return shortDate(n.day);
+    var w = (n.weekdays || []).slice().sort();
+    if (w.join() === "1,2,3,4,5") return "Every school day";
+    return "Every " + w.map(function (x) { return (WD.filter(function (p) { return p[0] === x; })[0] || [0, "?"])[1]; }).join(", ");
+  }
+  function noteCard(kind, title, hint) {
+    var kids = (S.data && S.data.kids) || [];
+    var notes = ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === kind; });
+    var who = function (id) { var k = kids.filter(function (x) { return x.id === id; })[0]; return k ? k.name : "Everyone"; };
+    var body = notes.length ? notes.map(function (n) {
+      return h("div", { cls: "item" }, [
+        h("div", { style: "flex:1" }, [h("div", { cls: "tt", text: noteText(n) }), h("div", { cls: "dim", text: who(n.kid_id) + ". " + noteWhen(n) })]),
+        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+      ]);
+    }) : [h("div", { cls: "empty", text: hint })];
+    var draft = S.noteDraft[kind];
+    var d = { wds: draft.wds };
+    d.kid = h("select", null, [h("option", { value: "", text: "Everyone" })].concat(kids.map(function (k) { return h("option", { value: k.id, text: k.name }); })));
+    d.title = h("input", { type: "text", placeholder: kind === "forget" ? "Gym clothes" : "Violin 4:00", maxlength: "80" });
+    d.date = h("input", { type: "date", min: today(), "aria-label": "One date" });
+    if (kind === "after") d.at = h("input", { type: "time", "aria-label": "Time" });
+    d.msg = h("div", { cls: "dim" });
+    var chips = h("div", { cls: "chips" }, WD.map(function (p) {
+      var b = h("button", { cls: d.wds.indexOf(p[0]) >= 0 ? "on" : "", text: p[1] });
+      b.addEventListener("click", function () {
+        var i = d.wds.indexOf(p[0]);
+        if (i >= 0) d.wds.splice(i, 1); else d.wds.push(p[0]);
+        b.classList.toggle("on", i < 0);
+      });
+      return b;
+    }));
+    body.push(h("div", { cls: "add" }, [d.kid, d.title]));
+    body.push(h("div", { cls: "add" }, [chips, h("div", { cls: "or", text: "or" }), d.date, d.at, h("button", { text: "Add", onclick: function () { addNote(kind, d); } })]));
+    body.push(d.msg);
+    return card(title, body);
+  }
+
   function viewLists() {
     var cds = (S.data && S.data.countdowns) || [];
     var tIn = h("input", { type: "text", placeholder: "Event name", maxlength: "80" });
@@ -469,7 +593,12 @@
     });
     if (!cdBody.length) cdBody.push(h("div", { cls: "empty", text: "No countdowns yet." }));
     cdBody.push(h("div", { cls: "add" }, [tIn, dIn, h("button", { text: "Add", onclick: function () { addCountdown(tIn, dIn); } })]));
-    return h("div", { cls: "grid2" }, [listCard("todo", "Family to-dos", "Add a to-do"), card("Countdowns", cdBody)]);
+    return h("div", { cls: "grid2" }, [
+      noteCard("forget", "Don't forget", "Things to remember on certain days, like gym clothes or a library book."),
+      noteCard("after", "After school", "Pickups, clubs and practices by day."),
+      listCard("todo", "Family to-dos", "Add a to-do"),
+      card("Countdowns", cdBody)
+    ]);
   }
 
   var choreFrame = null;

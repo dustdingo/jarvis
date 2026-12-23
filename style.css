@@ -193,3 +193,26 @@ table.month tr.wk td { border-top: 2px solid #2a3038; }
   .c-lunch { order: 1; } .c-plans { order: 2; } .c-wx { order: 3; }
 }
 
+
+/* Morning mode */
+.grid-m { display: grid; grid-template-columns: 1.4fr 1fr; gap: var(--gap); align-items: start; }
+.kidm .nm { font-size: 26px; }
+.fg { color: var(--warn); font-weight: 700; font-size: 19px; margin-top: 4px; }
+.af { color: #9fd0ff; font-weight: 700; font-size: 19px; margin-top: 4px; }
+.fg.big, .af.big { font-size: 21px; margin: 2px 0 8px; }
+.badge.dress { color: #c9a0ff; border: 2px solid #3d2a5a; }
+.dropwx { border-width: 2px; }
+.dropwx .dw-row { display: flex; align-items: center; gap: 18px; }
+.dropwx .dw-temp { font-size: 52px; font-weight: 800; line-height: 1; }
+.dropwx .dw-tip { font-size: 22px; font-weight: 700; color: var(--ink-2); }
+.dropwx.cold { border-color: #2f6fb0; } .dropwx.cold .dw-temp { color: #9fd0ff; }
+.dropwx.warm { border-color: #c77a25; } .dropwx.warm .dw-temp { color: #ffbe73; }
+.dropwx.hot { border-color: #c9472a; } .dropwx.hot .dw-temp { color: #ff9a78; }
+/* Day pickers on the Lists tab */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chips button { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); color: var(--ink-2); font-weight: 700; }
+.chips button.on { border-color: #9fd0ff; color: #fff; background: #0a1e33; }
+.add .or { align-self: center; color: var(--ink-3); font-weight: 700; }
+.add select { background: #07080a; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: var(--ink); font-size: 19px; font-weight: 600; }
+.add input[type=time] { flex: 0 1 140px; color-scheme: dark; }
+@media (max-width: 860px) { .grid-m { grid-template-columns: 1fr; } }
