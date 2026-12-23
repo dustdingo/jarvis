@@ -1,0 +1,434 @@
+/* Jarvis: Erickson family command center.
+   One page, two shapes (tablet landscape and phone). Data comes from the Chore Royale Supabase
+   project through code-checked functions; weather comes straight from Open-Meteo. */
+(function () {
+  "use strict";
+  var CFG = window.JARVIS_CONFIG;
+  var TZ = "America/New_York";
+  var CODE_KEY = "cc_code"; // shared with Chore Royale (same site), so one family code unlocks both
+  var KID_COLOR = { Zelda: "var(--zelda)", Lily: "var(--lily)", Titus: "var(--titus)" };
+  var KID_IMG = { Zelda: "img/zelda.jpg", Lily: "img/lily.jpg", Titus: "img/titus.jpg" };
+  var TABS = [["today", "Today"], ["lunch", "Lunch"], ["adam", "Adam"], ["hannah", "Hannah"], ["lists", "Lists"], ["chores", "Chores"]];
+
+  var S = {
+    code: localStorage.getItem(CODE_KEY) || "",
+    tab: (location.hash || "#today").slice(1),
+    data: null, cal: null, wx: null,
+    dayOffset: { adam: 0, hannah: 0 },
+    pending: {}, gateErr: "", calErr: "", wxErr: ""
+  };
+  if (!TABS.some(function (t) { return t[0] === S.tab; })) S.tab = "today";
+
+  // ---------- helpers ----------
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      var v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === "text") el.textContent = v;
+      else if (k === "cls") el.className = v;
+      else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    (kids || []).forEach(function (c) { if (c != null) el.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return el;
+  }
+  function parts(d) {
+    var o = {};
+    new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" })
+      .formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+    return o;
+  }
+  function ymd(d) { var p = parts(d); return p.year + "-" + p.month + "-" + p.day; }
+  function today() { return ymd(new Date()); }
+  function addDays(s, n) { var d = new Date(s + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function dow(s) { return new Date(s + "T12:00:00Z").getUTCDay(); } // 0 Sun .. 6 Sat
+  function isoDow(s) { var d = dow(s); return d === 0 ? 7 : d; }
+  function nowHM() { var p = parts(new Date()); return p.hour + ":" + p.minute; }
+  var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function longDate(s) { var d = new Date(s + "T12:00:00Z"); return DAYS[d.getUTCDay()] + ", " + MONTHS[d.getUTCMonth()] + " " + d.getUTCDate(); }
+  function shortDate(s) { var d = new Date(s + "T12:00:00Z"); return DAYS[d.getUTCDay()].slice(0, 3) + " " + (d.getUTCMonth() + 1) + "/" + d.getUTCDate(); }
+  function hm12(t) { if (!t) return ""; var a = t.split(":"), H = +a[0], m = a[1]; return ((H + 11) % 12 + 1) + ":" + m + (H < 12 ? " AM" : " PM"); }
+  function dayLabel(s) { var t = today(); return s === t ? "Today" : s === addDays(t, 1) ? "Tomorrow" : longDate(s); }
+
+  // ---------- data ----------
+  function rpc(name, args) {
+    return fetch(CFG.url + "/rest/v1/rpc/" + name, {
+      method: "POST",
+      headers: { apikey: CFG.key, "Content-Type": "application/json" },
+      body: JSON.stringify(args || {})
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var j = t ? JSON.parse(t) : null;
+        if (!r.ok) { var e = new Error((j && j.message) || ("HTTP " + r.status)); throw e; }
+        return j;
+      });
+    });
+  }
+  function lockOut() { localStorage.removeItem(CODE_KEY); S.code = ""; S.data = null; render(); }
+  function loadData() {
+    if (!S.code) return Promise.resolve();
+    var t = today();
+    return rpc("jarvis_get", { p_code: S.code, p_from: addDays(t, -1), p_to: addDays(t, 45) })
+      .then(function (d) { S.data = d; render(); })
+      .catch(function (e) { if (/locked/.test(e.message)) lockOut(); });
+  }
+  function loadCal() {
+    if (!S.code) return Promise.resolve();
+    return fetch(CFG.url + "/functions/v1/jarvis-cal", {
+      method: "POST",
+      headers: { apikey: CFG.key, "Content-Type": "application/json" },
+      body: JSON.stringify({ code: S.code })
+    }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (c) { S.cal = c; S.calErr = ""; render(); })
+      .catch(function () { S.calErr = "Calendars not reachable right now."; render(); });
+  }
+  var WX = { 0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Cloudy", 45: "Fog", 48: "Fog", 51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+    56: "Freezing drizzle", 57: "Freezing drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 66: "Freezing rain", 67: "Freezing rain",
+    71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains", 80: "Showers", 81: "Showers", 82: "Heavy showers", 85: "Snow showers", 86: "Snow showers",
+    95: "Thunderstorms", 96: "Thunderstorms with hail", 99: "Thunderstorms with hail" };
+  function loadWx() {
+    var u = "https://api.open-meteo.com/v1/forecast?latitude=" + CFG.lat + "&longitude=" + CFG.lon +
+      "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code" +
+      "&hourly=precipitation_probability,temperature_2m" +
+      "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code" +
+      "&temperature_unit=fahrenheit&timezone=America%2FNew_York&forecast_days=2";
+    return fetch(u).then(function (r) { return r.json(); })
+      .then(function (w) { S.wx = w; S.wxErr = ""; render(); })
+      .catch(function () { S.wxErr = "Weather not reachable right now."; render(); });
+  }
+  function wxSummary(w) {
+    var d = w.daily, hr = w.hourly, t = today(), out = [];
+    out.push((WX[d.weather_code[0]] || "Mixed") + ", high " + Math.round(d.temperature_2m_max[0]) + ".");
+    var rainAt = null, peak = 0;
+    for (var i = 0; i < hr.time.length; i++) {
+      if (hr.time[i].slice(0, 10) !== t) continue;
+      var H = +hr.time[i].slice(11, 13);
+      if (H < +nowHM().slice(0, 2) || H > 21) continue;
+      peak = Math.max(peak, hr.precipitation_probability[i]);
+      if (rainAt == null && hr.precipitation_probability[i] >= 40) rainAt = H;
+    }
+    if (rainAt != null) out.push(peak + "% chance of rain, starting around " + hm12((rainAt < 10 ? "0" : "") + rainAt + ":00").replace(":00", "") + ".");
+    else if (peak >= 20) out.push("Small chance of rain (" + peak + "%).");
+    else out.push("Dry the rest of the day.");
+    // School-run temperature, mornings only
+    if (+nowHM().slice(0, 2) < 9) {
+      for (var j = 0; j < hr.time.length; j++) if (hr.time[j] === t + "T07:00") { out.push("About " + Math.round(hr.temperature_2m[j]) + " at 7 AM."); break; }
+    }
+    return out.join(" ");
+  }
+
+  // ---------- actions ----------
+  function setLunch(day, kid, choice) {
+    var d = S.data; if (!d) return;
+    d.lunch = d.lunch.filter(function (l) { return !(l.day === day && l.kid_id === kid); });
+    if (choice === "buy") d.lunch.push({ day: day, kid_id: kid, choice: "buy" });
+    render();
+    rpc("jarvis_set_lunch", { p_code: S.code, p_day: day, p_kid: kid, p_choice: choice }).catch(loadData);
+  }
+  function isBuying(day, kid) { return !!(S.data && S.data.lunch.some(function (l) { return l.day === day && l.kid_id === kid && l.choice === "buy"; })); }
+  function addItem(list, input) {
+    var v = input.value.trim(); if (!v) return;
+    input.value = "";
+    rpc("jarvis_item_add", { p_code: S.code, p_list: list, p_title: v }).then(loadData, loadData);
+  }
+  function toggleItem(it) { it.done = !it.done; render(); rpc("jarvis_item_set", { p_code: S.code, p_id: it.id, p_done: it.done }).then(loadData, loadData); }
+  function removeItem(it) { S.data.items = S.data.items.filter(function (x) { return x !== it; }); render(); rpc("jarvis_item_remove", { p_code: S.code, p_id: it.id }).then(loadData, loadData); }
+  function addCountdown(tIn, dIn) {
+    var t = tIn.value.trim(), d = dIn.value; if (!t || !d) return;
+    tIn.value = ""; dIn.value = "";
+    rpc("jarvis_countdown_add", { p_code: S.code, p_title: t, p_day: d }).then(loadData, loadData);
+  }
+  function removeCountdown(c) { rpc("jarvis_countdown_remove", { p_code: S.code, p_id: c.id }).then(loadData, loadData); }
+
+  // ---------- calendar helpers ----------
+  function feed(name) { return (S.cal && S.cal[name]) || { status: "loading", events: [] }; }
+  function eventsOn(name, day) { return feed(name).events.filter(function (e) { return e.date === day; }); }
+  function dressDay(day) {
+    var hit = eventsOn("family", day).filter(function (e) { return /^(dress|spirit)\b/i.test(e.title); });
+    return hit.map(function (e) { return e.title.replace(/^dress\s*:\s*/i, ""); });
+  }
+  function hairUp(kid, day) { return (kid.hair_up_days || []).indexOf(isoDow(day)) >= 0; }
+  function menuFor(kid, day) {
+    if (!S.data || !kid.school) return null;
+    var m = S.data.menu.filter(function (x) { return x.day === day && x.school === kid.school; })[0];
+    return m ? m.items : null;
+  }
+  function schoolDay(day) { var d = dow(day); return d >= 1 && d <= 5; }
+
+  // ---------- views ----------
+  function card(title, body, extra) { return h("section", { cls: "card" + (extra ? " " + extra : "") }, [title ? h("h2", { text: title }) : null].concat(body)); }
+
+  function weatherCard() {
+    if (S.wxErr && !S.wx) return card("Weather", [h("div", { cls: "empty", text: S.wxErr })]);
+    if (!S.wx) return card("Weather", [h("div", { cls: "empty", text: "Loading..." })]);
+    var c = S.wx.current, d = S.wx.daily;
+    return card("Weather", [
+      h("div", { cls: "wx-main" }, [
+        h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }),
+        h("div", { cls: "wx-hilo", text: "H " + Math.round(d.temperature_2m_max[0]) + "\u00b0  L " + Math.round(d.temperature_2m_min[0]) + "\u00b0" })
+      ]),
+      h("div", { cls: "wx-stats" }, [
+        h("span", null, ["Feels ", h("b", { text: Math.round(c.apparent_temperature) + "\u00b0" })]),
+        h("span", null, ["Humidity ", h("b", { text: Math.round(c.relative_humidity_2m) + "%" })]),
+        h("span", null, ["Rain ", h("b", { text: d.precipitation_probability_max[0] + "%" })])
+      ]),
+      h("div", { cls: "wx-sum", text: wxSummary(S.wx) })
+    ]);
+  }
+
+  function countdownCard() {
+    var list = (S.data && S.data.countdowns) || [], t = today();
+    var body = list.length ? list.slice(0, 5).map(function (c) {
+      var n = Math.round((Date.parse(c.day) - Date.parse(t)) / 864e5);
+      return h("div", { cls: "cd" }, [h("div", { cls: "cd-n", text: String(n) }), h("div", null, [h("div", { cls: "cd-t", text: c.title }), h("div", { cls: "cd-d", text: n === 0 ? "Today" : n === 1 ? "day to go" : "days to go" })])]);
+    }) : [h("div", { cls: "empty", text: "No countdowns yet. Add one under Lists." })];
+    return card("Countdowns", body);
+  }
+
+  function seg(day, kid) {
+    var buy = isBuying(day, kid.id);
+    return h("div", { cls: "seg" }, [
+      h("button", { cls: "pack" + (!buy ? " on" : ""), text: "Packing", onclick: function () { setLunch(day, kid.id, "pack"); } }),
+      h("button", { cls: "buy" + (buy ? " on" : ""), text: "Buying", onclick: function () { setLunch(day, kid.id, "buy"); } })
+    ]);
+  }
+
+  function lunchCard(day) {
+    var kids = (S.data && S.data.kids) || [];
+    var title = day === today() ? "Lunch today" : "Lunch " + dayLabel(day).toLowerCase();
+    if (!schoolDay(day)) return card(title, [h("div", { cls: "empty", text: "No school." })]);
+    var body = kids.map(function (k) {
+      var menu = menuFor(k, day);
+      var nameLine = h("div", { cls: "nm", style: "color:" + (KID_COLOR[k.name] || "var(--ink)") }, [k.name, hairUp(k, day) ? h("span", { cls: "badge hair", text: "Hair up" }) : null]);
+      return h("div", { cls: "kid" }, [
+        h("img", { src: KID_IMG[k.name] || "", alt: "" }),
+        h("div", { style: "flex:1;min-width:0" }, [nameLine, h("div", { cls: "sub", text: menu ? menu : (k.school ? "Menu not posted yet" : "") })]),
+        seg(day, k)
+      ]);
+    });
+    return card(title, body);
+  }
+
+  function eventRow(e, day) {
+    var t = today(), now = nowHM(), cls = "ev";
+    if (day === t && !e.allDay) { if (e.end && e.end <= now) cls += " past"; else if (e.start <= now) cls += " now"; }
+    return h("div", { cls: cls }, [
+      h("div", { cls: "t", text: e.allDay ? "All day" : hm12(e.start) }),
+      h("div", { cls: "w" }, [h("div", { text: e.title }), e.location ? h("div", { cls: "loc", text: e.location }) : null])
+    ]);
+  }
+
+  function feedNote(name) {
+    var f = feed(name);
+    if (S.calErr && !S.cal) return S.calErr;
+    if (f.status === "loading") return "Loading...";
+    if (f.status === "not_set") return "Calendar not connected yet.";
+    if (f.status === "error") return "Couldn't refresh this calendar; showing the last copy.";
+    return null;
+  }
+
+  function familyCard() {
+    var t = today();
+    var dress = dressDay(t);
+    var evs = eventsOn("family", t).filter(function (e) { return !/^(dress|spirit)\b/i.test(e.title); });
+    var later = evs.filter(function (e) { return e.allDay || e.start >= "12:00"; });
+    var body = [];
+    if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
+    var note = feedNote("family");
+    if (later.length) body = body.concat(later.map(function (e) { return eventRow(e, t); }));
+    else body.push(h("div", { cls: "empty", text: note || "Nothing on the family calendar this afternoon." }));
+    return card("Afternoon plans", body);
+  }
+
+  function tomorrowCard() {
+    var tm = addDays(today(), 1), body = [];
+    var dress = dressDay(tm);
+    if (dress.length) body.push(h("div", { cls: "banner", text: "Dress day: " + dress.join(", ") }));
+    var kids = (S.data && S.data.kids) || [];
+    if (schoolDay(tm)) {
+      var buyers = kids.filter(function (k) { return isBuying(tm, k.id); }).map(function (k) { return k.name; });
+      body.push(h("div", { cls: "muted", text: buyers.length ? "Buying lunch: " + buyers.join(", ") + "." : "Everyone is packing lunch." }));
+      var hair = kids.filter(function (k) { return hairUp(k, tm); }).map(function (k) { return k.name; });
+      if (hair.length) body.push(h("div", { cls: "muted", text: "Hair up: " + hair.join(", ") + "." }));
+    }
+    eventsOn("family", tm).filter(function (e) { return !/^(dress|spirit)\b/i.test(e.title); }).forEach(function (e) { body.push(eventRow(e, tm)); });
+    if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
+    return card("Tomorrow, " + DAYS[dow(tm)], body);
+  }
+
+  function viewToday() {
+    return h("div", { cls: "grid3" }, [
+      h("div", { cls: "col c-wx" }, [weatherCard(), countdownCard()]),
+      h("div", { cls: "col c-lunch" }, [lunchCard(today())]),
+      h("div", { cls: "col c-plans" }, [familyCard(), tomorrowCard()])
+    ]);
+  }
+
+  function viewPerson(name, label) {
+    var off = S.dayOffset[name], day = addDays(today(), off);
+    var evs = eventsOn(name, day), note = feedNote(name);
+    var nav = h("div", { cls: "daynav" }, [
+      h("button", { text: "\u2039", disabled: off <= 0, "aria-label": "Previous day", onclick: function () { S.dayOffset[name] = Math.max(0, off - 1); render(); } }),
+      h("div", { cls: "lbl", text: dayLabel(day) }),
+      h("button", { text: "\u203a", disabled: off >= 7, "aria-label": "Next day", onclick: function () { S.dayOffset[name] = Math.min(7, off + 1); render(); } })
+    ]);
+    var body = [nav];
+    if (evs.length) body = body.concat(evs.map(function (e) { return eventRow(e, day); }));
+    else body.push(h("div", { cls: "empty", text: note || "Nothing on the calendar." }));
+    var fam = eventsOn("family", day);
+    return h("div", { cls: "grid2" }, [
+      card(label + "'s schedule", body),
+      card("Family", fam.length ? fam.map(function (e) { return eventRow(e, day); }) : [h("div", { cls: "empty", text: feedNote("family") || "Nothing on the family calendar." })])
+    ]);
+  }
+
+  function viewLunch() {
+    var kids = (S.data && S.data.kids) || [], t = today();
+    var head = h("tr", null, [h("th", { text: "Day" }), h("th", { text: "Menu" })].concat(kids.map(function (k) { return h("th", { text: k.name, style: "color:" + (KID_COLOR[k.name] || "") }); })));
+    var rows = [], d = t, prevWeek = null;
+    for (var i = 0; i < 42; i++, d = addDays(d, 1)) {
+      if (!schoolDay(d)) continue;
+      var wk = Math.floor((Date.parse(d) / 864e5 + 3) / 7);
+      var menus = [];
+      kids.forEach(function (k) { var m = menuFor(k, d); if (m && menus.indexOf(m) < 0) menus.push(m); });
+      var day = d;
+      rows.push(h("tr", { cls: (day === t ? "today" : "") + (prevWeek != null && wk !== prevWeek ? " wk" : "") }, [
+        h("td", { cls: "d", text: shortDate(day) }),
+        h("td", { cls: "dim", text: menus.length ? menus.join(" / ") : "" })
+      ].concat(kids.map(function (k) {
+        var buy = isBuying(day, k.id);
+        return h("td", { style: "width:96px" }, [h("button", { cls: "pill" + (buy ? " buy" : ""), text: buy ? "Buying" : "Packing", onclick: function () { setLunch(day, k.id, buy ? "pack" : "buy"); } })]);
+      }))));
+      prevWeek = wk;
+    }
+    return card("Lunch, next six weeks", [h("div", { cls: "muted", style: "margin-bottom:8px;font-size:15px", text: "Everyone packs unless marked Buying. Tap to switch." }), h("table", { cls: "month" }, [head].concat(rows))]);
+  }
+
+  function listCard(list, title, placeholder) {
+    var items = ((S.data && S.data.items) || []).filter(function (x) { return x.list === list; });
+    var input = h("input", { type: "text", placeholder: placeholder, enterkeyhint: "done", maxlength: "200", onkeydown: function (e) { if (e.key === "Enter") addItem(list, input); } });
+    var body = items.length ? items.map(function (it) {
+      return h("div", { cls: "item" + (it.done ? " done" : "") }, [
+        h("button", { cls: "chk", "aria-label": "Done", text: it.done ? "\u2713" : "", onclick: function () { toggleItem(it); } }),
+        h("div", { cls: "tt", style: "flex:1", text: it.title }),
+        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeItem(it); } })
+      ]);
+    }) : [h("div", { cls: "empty", text: "Nothing here." })];
+    body.push(h("div", { cls: "add" }, [input, h("button", { text: "Add", onclick: function () { addItem(list, input); } })]));
+    return card(title, body);
+  }
+
+  function viewLists() {
+    var cds = (S.data && S.data.countdowns) || [];
+    var tIn = h("input", { type: "text", placeholder: "Event name", maxlength: "80" });
+    var dIn = h("input", { type: "date", min: today() });
+    var cdBody = cds.map(function (c) {
+      return h("div", { cls: "item" }, [h("div", { style: "flex:1", text: c.title }), h("div", { cls: "dim", text: shortDate(c.day) }), h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeCountdown(c); } })]);
+    });
+    if (!cdBody.length) cdBody.push(h("div", { cls: "empty", text: "No countdowns yet." }));
+    cdBody.push(h("div", { cls: "add" }, [tIn, dIn, h("button", { text: "Add", onclick: function () { addCountdown(tIn, dIn); } })]));
+    return h("div", { cls: "grid3" }, [listCard("todo", "Family to-dos", "Add a to-do"), listCard("shopping", "Shopping", "Add to the list"), card("Countdowns", cdBody)]);
+  }
+
+  var choreFrame = null;
+  function viewChores() {
+    if (!choreFrame) choreFrame = h("iframe", { cls: "chores-frame", src: CFG.choreUrl, title: "Chore Royale" });
+    return choreFrame;
+  }
+
+  function viewGate() {
+    var input = h("input", { type: "text", placeholder: "Family code", maxlength: "12", autocomplete: "off", onkeydown: function (e) { if (e.key === "Enter") go(); } });
+    function go() {
+      var v = input.value.trim(); if (!v) return;
+      rpc("check_code", { p_code: v }).then(function (ok) {
+        if (!ok) { S.gateErr = "That code didn't work."; render(); return; }
+        S.code = v.toUpperCase(); localStorage.setItem(CODE_KEY, S.code); S.gateErr = "";
+        render(); refreshAll();
+      }, function () { S.gateErr = "Couldn't check the code. Try again."; render(); });
+    }
+    setTimeout(function () { input.focus(); }, 50);
+    return h("div", { cls: "gate" }, [h("h1", { text: "Jarvis" }), h("p", { text: "Enter the family code (the same one Chore Royale uses)." }),
+      h("div", { cls: "add" }, [input, h("button", { text: "Go", onclick: go })]), h("div", { cls: "err", text: S.gateErr })]);
+  }
+
+  // ---------- render ----------
+  function renderTabs() {
+    var nav = document.getElementById("tabs");
+    nav.innerHTML = "";
+    if (!S.code) return;
+    TABS.forEach(function (t) {
+      nav.appendChild(h("button", { cls: S.tab === t[0] ? "on" : "", text: t[1], onclick: function () { S.tab = t[0]; location.hash = t[0]; render(); window.scrollTo(0, 0); } }));
+    });
+  }
+  function renderClock() {
+    var p = parts(new Date());
+    document.getElementById("time").textContent = hm12(p.hour + ":" + p.minute);
+    document.getElementById("date").textContent = longDate(today());
+  }
+  function render() {
+    renderClock(); renderTabs();
+    var view = document.getElementById("view");
+    var focused = document.activeElement;
+    if (focused && focused.tagName === "INPUT" && focused.value && view.contains(focused)) return; // don't wipe what someone is typing
+    var next;
+    if (!S.code) next = viewGate();
+    else if (S.tab === "lunch") next = viewLunch();
+    else if (S.tab === "adam") next = viewPerson("adam", "Adam");
+    else if (S.tab === "hannah") next = viewPerson("hannah", "Hannah");
+    else if (S.tab === "lists") next = viewLists();
+    else if (S.tab === "chores") next = viewChores();
+    else next = viewToday();
+    if (view.firstChild === next) return;
+    view.innerHTML = "";
+    view.appendChild(next);
+  }
+
+  // ---------- burn-in care ----------
+  // 1) The whole page drifts a few pixels every 2 minutes.
+  // 2) Every 20 minutes the screen fades to black for a moment, then redraws fresh data.
+  // 3) 10 PM to 6 AM: a dim clock that wanders, nothing else. A tap wakes the full page for 2 minutes.
+  // 4) The page reloads itself every 6 hours to pick up updates.
+  var stage = document.getElementById("stage");
+  function shift() {
+    var x = Math.round(Math.random() * 12 - 6), y = Math.round(Math.random() * 10 - 5);
+    stage.style.transform = "translate(" + x + "px," + y + "px)";
+  }
+  function sweep() {
+    var s = document.getElementById("sweep");
+    s.classList.add("on");
+    setTimeout(function () { refreshAll(); shift(); s.classList.remove("on"); }, 1500);
+  }
+  var wakeUntil = 0;
+  function nightCheck() {
+    var H = +parts(new Date()).hour;
+    var night = (H >= 22 || H < 6) && Date.now() > wakeUntil && !/[?&]awake\b/.test(location.search);
+    var n = document.getElementById("night");
+    n.hidden = !night;
+    if (night) {
+      var c = document.getElementById("nightclock");
+      c.textContent = hm12(nowHM());
+      c.style.left = Math.round(10 + Math.random() * 60) + "%";
+      c.style.top = Math.round(10 + Math.random() * 70) + "%";
+    }
+  }
+  document.getElementById("night").addEventListener("click", function () { wakeUntil = Date.now() + 120000; nightCheck(); });
+
+  function refreshAll() { loadData(); loadCal(); loadWx(); }
+
+  // ---------- start ----------
+  window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshAll(); });
+  render();
+  refreshAll();
+  setInterval(loadData, 30000);
+  setInterval(loadCal, 10 * 60000);
+  setInterval(loadWx, 30 * 60000);
+  setInterval(function () { renderClock(); nightCheck(); }, 30000);
+  setInterval(function () { if (S.tab !== "lists") render(); }, 60000); // keeps past events greying out
+  setInterval(shift, 2 * 60000);
+  setInterval(sweep, 20 * 60000);
+  setTimeout(function () { location.reload(); }, 6 * 3600000);
+  nightCheck();
+})();
