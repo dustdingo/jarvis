@@ -98,25 +98,21 @@
       .then(function (w) { S.wx = w; S.wxErr = ""; render(); })
       .catch(function () { S.wxErr = "Weather not reachable right now."; render(); });
   }
+  // Short and plain, for reading across the room: "Cloudy. Rain after 3." / "Sunny. No rain."
+  var WXS = { 0: "Sunny", 1: "Sunny", 2: "Partly cloudy", 3: "Cloudy", 45: "Foggy", 48: "Foggy" };
   function wxSummary(w) {
-    var d = w.daily, hr = w.hourly, t = today(), out = [];
-    out.push((WX[d.weather_code[0]] || "Mixed") + ", high " + Math.round(d.temperature_2m_max[0]) + ".");
-    var rainAt = null, peak = 0;
+    var d = w.daily, hr = w.hourly, t = today(), nowH = +nowHM().slice(0, 2);
+    var code = d.weather_code[0], sky = WXS[code] || (code >= 95 ? "Storms" : code >= 71 && code <= 86 && code !== 80 && code !== 81 && code !== 82 ? "Snow" : "Rainy");
+    var rainAt = null;
     for (var i = 0; i < hr.time.length; i++) {
       if (hr.time[i].slice(0, 10) !== t) continue;
       var H = +hr.time[i].slice(11, 13);
-      if (H < +nowHM().slice(0, 2) || H > 21) continue;
-      peak = Math.max(peak, hr.precipitation_probability[i]);
-      if (rainAt == null && hr.precipitation_probability[i] >= 40) rainAt = H;
+      if (H < nowH || H > 21) continue;
+      if (hr.precipitation_probability[i] >= 50) { rainAt = H; break; }
     }
-    if (rainAt != null) out.push(peak + "% chance of rain, starting around " + hm12((rainAt < 10 ? "0" : "") + rainAt + ":00").replace(":00", "") + ".");
-    else if (peak >= 20) out.push("Small chance of rain (" + peak + "%).");
-    else out.push("Dry the rest of the day.");
-    // School-run temperature, mornings only
-    if (+nowHM().slice(0, 2) < 9) {
-      for (var j = 0; j < hr.time.length; j++) if (hr.time[j] === t + "T07:00") { out.push("About " + Math.round(hr.temperature_2m[j]) + " at 7 AM."); break; }
-    }
-    return out.join(" ");
+    if (rainAt == null) return sky + ". No rain.";
+    if (rainAt <= nowH) return sky + ". Rain now.";
+    return sky + ". Rain after " + (((rainAt + 11) % 12) + 1) + (rainAt < 12 ? " AM." : ".");
   }
 
   // ---------- actions ----------
@@ -160,22 +156,31 @@
   // ---------- views ----------
   function card(title, body, extra) { return h("section", { cls: "card" + (extra ? " " + extra : "") }, [title ? h("h2", { text: title }) : null].concat(body)); }
 
-  function weatherCard() {
-    if (S.wxErr && !S.wx) return card("Weather", [h("div", { cls: "empty", text: S.wxErr })]);
-    if (!S.wx) return card("Weather", [h("div", { cls: "empty", text: "Loading..." })]);
+  function renderWx() {
+    var el = document.getElementById("wx");
+    el.innerHTML = "";
+    if (!S.code) return;
+    if (!S.wx) { el.appendChild(h("div", { cls: "wx-sum", text: S.wxErr || "" })); return; }
     var c = S.wx.current, d = S.wx.daily;
-    return card("Weather", [
-      h("div", { cls: "wx-main" }, [
-        h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }),
-        h("div", { cls: "wx-hilo", text: "H " + Math.round(d.temperature_2m_max[0]) + "\u00b0  L " + Math.round(d.temperature_2m_min[0]) + "\u00b0" })
-      ]),
-      h("div", { cls: "wx-stats" }, [
-        h("span", null, ["Feels ", h("b", { text: Math.round(c.apparent_temperature) + "\u00b0" })]),
-        h("span", null, ["Humidity ", h("b", { text: Math.round(c.relative_humidity_2m) + "%" })]),
-        h("span", null, ["Rain ", h("b", { text: d.precipitation_probability_max[0] + "%" })])
-      ]),
-      h("div", { cls: "wx-sum", text: wxSummary(S.wx) })
-    ]);
+    el.appendChild(h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }));
+    el.appendChild(h("div", { cls: "wx-side" }, [
+      h("div", { cls: "wx-sum", text: wxSummary(S.wx) }),
+      h("div", { cls: "wx-hilo", text: "High " + Math.round(d.temperature_2m_max[0]) + "\u00b0  Low " + Math.round(d.temperature_2m_min[0]) + "\u00b0" })
+    ]));
+  }
+
+  // The next thing on Adam's and Hannah's calendars today.
+  function nextUpCard() {
+    var t = today(), now = nowHM(), body = [];
+    [["adam", "Adam"], ["hannah", "Hannah"]].forEach(function (p) {
+      var next = eventsOn(p[0], t).filter(function (e) { return !e.allDay && (e.end || e.start) > now; })[0];
+      body.push(h("div", { cls: "ev" }, [
+        h("div", { cls: "t", text: p[1] }),
+        h("div", { cls: "w" }, next ? [h("div", { text: next.title }), h("div", { cls: "loc", text: (next.start <= now ? "Now, until " + hm12(next.end) : hm12(next.start)) + (next.location ? ", " + next.location : "") })]
+          : [h("div", { cls: "dim", text: feedNote(p[0]) || "Nothing else today" })])
+      ]));
+    });
+    return card("Next up", body);
   }
 
   function countdownCard() {
@@ -260,7 +265,7 @@
 
   function viewToday() {
     return h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [weatherCard(), countdownCard()]),
+      h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard()]),
       h("div", { cls: "col c-lunch" }, [lunchCard(today())]),
       h("div", { cls: "col c-plans" }, [familyCard(), tomorrowCard()])
     ]);
@@ -368,7 +373,7 @@
     document.getElementById("date").textContent = longDate(today());
   }
   function render() {
-    renderClock(); renderTabs();
+    renderClock(); renderTabs(); renderWx();
     var view = document.getElementById("view");
     var focused = document.activeElement;
     if (focused && focused.tagName === "INPUT" && focused.value && view.contains(focused)) return; // don't wipe what someone is typing
