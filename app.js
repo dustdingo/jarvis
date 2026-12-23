@@ -495,8 +495,11 @@
     // Phone: kids, then the schedule, then the verse. Tablet: verse under the kids.
     var grid = window.innerWidth <= 860
       ? h("div", { cls: "col" }, [morningKidsCard(), sched, verseCard(true)])
-      : h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [morningKidsCard(), verseCard(true)]), h("div", { cls: "col" }, [sched])]);
-    return h("div", { cls: "stack" }, top.concat([grid]));
+      : h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [morningKidsCard()]), h("div", { cls: "col" }, [sched])]);
+    // Tablet: the verse runs the full width along the bottom, in bigger type.
+    var verse = window.innerWidth > 860 ? verseCard(true) : null;
+    if (verse) verse.classList.add("verse-wide");
+    return h("div", { cls: "stack" }, top.concat([grid, verse]).filter(Boolean));
   }
   function afterSchoolCard(day) {
     var kids = (S.data && S.data.kids) || [], body = [];
@@ -800,6 +803,9 @@
     if (view.firstChild === next) return;
     view.innerHTML = "";
     view.appendChild(next);
+    // A long verse could push the morning view past the tablet's screen: shrink just the verse until it fits.
+    var vw = view.querySelector(".verse-wide .vtext");
+    for (var px = 25; vw && px > 19 && document.documentElement.scrollHeight > window.innerHeight; px--) vw.style.fontSize = (px - 1) + "px";
   }
 
   // ---------- burn-in care ----------

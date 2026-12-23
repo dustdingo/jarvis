@@ -302,3 +302,9 @@ table.month.editing td.lc .pill { border-width: 2px; color: var(--ink); }
   .fillcol > .photo { flex: 1 1 0; min-height: 0; }
 }
 @media not all and (min-width: 1100px) and (max-height: 820px) { .card.photo img { height: 320px; } }
+
+/* Morning: bigger lunch word, and the verse across the bottom */
+.kidm .lw { font-size: 24px; padding: 12px 22px; border-radius: 12px; border-width: 2px; min-width: 132px; text-align: center; }
+.verse-wide { padding: 14px 22px; }
+.verse-wide .vtext { font-size: 25px; font-weight: 700; } .verse-wide .vref { font-size: 21px; margin-left: 8px; }
+@media (max-width: 860px) { .kidm .lw { font-size: 19px; padding: 8px 14px; min-width: 0; } }
