@@ -10,6 +10,19 @@ Deno.serve(async (req) => {
   let body: any = {};
   try { body = await req.json(); } catch { /* empty */ }
   if (!body.cron || body.cron !== await cfg("cron_token")) return new Response("Not found", { status: 404 });
+  // {demo: n}: copy n photos from the cached list into jarvis_cache 'demo_photos' as base64 (used to make the welcome video).
+  if (body.demo) {
+    const { data } = await db.from("jarvis_cache").select("value").eq("key", "photos").maybeSingle();
+    const list = ((data?.value as any)?.photos ?? []).filter((p: any) => p.w > p.h).slice(0, Math.min(8, +body.demo || 4));
+    const out = [];
+    for (const p of list) {
+      const img = new Uint8Array(await (await fetch(p.u + "=w1000-h800")).arrayBuffer());
+      let bin = ""; for (let i = 0; i < img.length; i += 8192) bin += String.fromCharCode(...img.subarray(i, i + 8192));
+      out.push({ w: p.w, h: p.h, b64: btoa(bin) });
+    }
+    await db.from("jarvis_cache").upsert({ key: "demo_photos", value: out });
+    return Response.json({ ok: true, count: out.length });
+  }
   const album = await cfg("photos_album");
   if (!album) return Response.json({ ok: false, reason: "no album set" });
   const r = await fetch(album, { headers: { "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36" }, redirect: "follow" });
