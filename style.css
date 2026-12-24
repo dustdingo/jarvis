@@ -59,6 +59,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .muted { color: var(--ink-2); font-weight: 600; }
 .dim { color: var(--ink-3); }
 .empty { color: var(--ink-3); font-size: 18px; }
+.more { color: var(--ink-2); font-size: 18px; font-weight: 600; padding: 8px 0 0 14px; }
 .row { display: flex; align-items: center; gap: 12px; }
 .spacer { flex: 1; }
 

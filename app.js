@@ -825,6 +825,18 @@
     // A long verse could push the morning view past the tablet's screen: shrink just the verse until it fits.
     var vw = view.querySelector(".verse-wide .vtext");
     for (var px = 25; vw && px > 19 && document.documentElement.scrollHeight > window.innerHeight; px--) vw.style.fontSize = (px - 1) + "px";
+    // A busy day can still push it off: drop the latest schedule rows and say how many are left out.
+    var rows = view.querySelectorAll(".grid-m .ev"), cut = 0, more = null;
+    while (window.innerWidth > 860 && rows.length - cut > 2 && document.documentElement.scrollHeight > window.innerHeight) {
+      rows[rows.length - 1 - cut].style.display = "none"; cut++;
+      if (!more) { more = h("div", { cls: "more" }); rows[0].parentNode.appendChild(more); }
+      more.textContent = "+" + cut + " more later today";
+    }
+    // Rows were cut, so there may be room again: give the verse back its size.
+    for (px = parseInt((vw && vw.style.fontSize) || 25, 10); cut && vw && px < 25; px++) {
+      vw.style.fontSize = (px + 1) + "px";
+      if (document.documentElement.scrollHeight > window.innerHeight) { vw.style.fontSize = px + "px"; break; }
+    }
   }
 
   // ---------- burn-in care ----------
