@@ -10,10 +10,10 @@
 6. Test tab: set "Skill testing is enabled in" to Development. Type "ask erickson smarthome who's buying lunch tomorrow".
 7. Never publish or certify it. A development skill works on every Echo on this Amazon account and nobody else's.
 
-Things to say:
-- Alexa, tell Jarvis Erickson Home Lily is buying lunch Friday
-- Alexa, ask Jarvis Erickson Home who's buying lunch tomorrow
-- Alexa, ask Jarvis Erickson Home is it a hair up day tomorrow
-- Alexa, ask Jarvis Erickson Home what's going on today
-- Alexa, tell Jarvis Erickson Home to count down to Disney on February 20th
-- Alexa, tell Jarvis Erickson Home to add a to do call the plumber
+Things to say (use "ask", because Alexa can take "tell" as sending a message):
+- Alexa, open Erickson Smarthome (then say any line below on its own)
+- Alexa, ask Erickson Smarthome to remind Zelda to bring her violin Tuesday
+- Alexa, ask Erickson Smarthome to mark Lily as buying lunch Friday
+- Alexa, ask Erickson Smarthome who's buying lunch tomorrow
+- Alexa, ask Erickson Smarthome what's going on today
+- Alexa, ask Erickson Smarthome to count down to Disney on February 20th
