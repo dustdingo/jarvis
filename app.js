@@ -1178,13 +1178,13 @@
   }
   document.getElementById("night").addEventListener("click", function () { wakeUntil = Date.now() + 120000; nightCheck(); });
 
-  // The kitchen tablet goes back to Today after 3 minutes without a touch.
+  // Tablets go back to Today after 3 minutes without a touch, held either way. Phones stay put.
   var touched = Date.now();
   function touch() { touched = Date.now(); }
   ["pointerdown", "keydown", "input", "scroll"].forEach(function (e) { document.addEventListener(e, touch, { passive: true, capture: true }); });
   function idleCheck() {
     if (S.code && S.menu && Date.now() - touched > 60000) { S.menu = false; renderTabs(); }
-    if (!S.code || S.tab === "today" || window.innerWidth <= 860 || Date.now() - touched < 180000) return;
+    if (!S.code || S.tab === "today" || Math.min(window.innerWidth, window.innerHeight) <= 500 || Date.now() - touched < 180000) return;
     S.tab = "today"; S.sub = "lunch"; S.lunchEdit = null; S.dayOffset = { adam: 0, hannah: 0 }; location.hash = "today";
     if (document.activeElement) document.activeElement.blur();
     render(); window.scrollTo(0, 0);
