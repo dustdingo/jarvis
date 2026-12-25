@@ -29,7 +29,8 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - School-morning timer (6:15 to 7:35 on school days): steps and times live in `config.js` under `morning`.
 - Evening mode (`eveningWindow` in `config.js`, 7 to 10 PM): tomorrow's lunches, pickups, don't-forgets, schedule and drop-off weather.
 - To-dos are hidden everywhere (`showTodos: false` in `config.js`); the Reminders sync still runs.
-- Day view (after drop-off): Get Ready reminders, the days ahead, the rest of today with the next event marked, after school, tomorrow, and a "Just added" card for anything Claude or Alexa added in the last day.
+- Day view (after drop-off): left is getting ready (Get Ready, After school), middle is the rest of today and a family photo, right looks forward (tomorrow, coming up, countdowns, verse).
+- The menu button holds Just added (what Claude or Alexa added in the last week) and Plan.
 - Tap a kid's picture for their own page. Red badges count the chores they still have today in Chore Royale (from 2 PM on school days).
 - Who's picking up: an "After school" note titled `Pickup: <name>`, for one kid or everyone. Half-day times are `half_pickup` in `jarvis_kid_info`.
 - Removing something shows an Undo for 10 seconds. The kitchen tablet returns to Today after 3 minutes without a touch. Data more than 30 minutes old gets a "Can't refresh" line.

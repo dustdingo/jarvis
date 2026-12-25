@@ -9,7 +9,9 @@
   var KID_COLOR = { Zelda: "var(--zelda)", Lily: "var(--lily)", Titus: "var(--titus)" };
   var WHO_COLOR = { adam: "var(--adam)", hannah: "var(--hannah)" };
   var KID_IMG = { Zelda: "img/zelda.jpg", Lily: "img/lily.jpg", Titus: "img/titus.jpg" };
-  var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["plan", "Plan"], ["chores", "Chores"]];
+  var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["chores", "Chores"]];
+  var MENU = [["added", "Just added"], ["plan", "Plan"]]; // behind the menu button, so they aren't top of mind
+  function isTab(name) { return TABS.concat(MENU).some(function (t) { return t[0] === name; }); }
   var SUBTABS = [["lunch", "Lunch and coming up"], ["lists", "Add by hand"]];
 
   var S = {
@@ -24,7 +26,7 @@
     board: null, hidden: {}, undo: null, dataAt: 0, calAt: 0, wxAt: 0, dataErr: false
   };
   if (S.tab === "lunch" || S.tab === "lists") { S.sub = S.tab; S.tab = "plan"; }
-  if (!TABS.some(function (t) { return t[0] === S.tab; })) S.tab = "today";
+  if (!isTab(S.tab)) S.tab = "today";
 
   // ---------- helpers ----------
   function h(tag, attrs, kids) {
@@ -370,16 +372,6 @@
     if (!list.length) return null;
     return card("Get ready", list.map(function (o) { return prepRow(o.x, o.p); }), "ready");
   }
-  // What Claude or Alexa added in the last day, so it's easy to see that it worked.
-  function justAddedCard() {
-    var list = ((S.data && S.data.notes) || []).filter(isNew).sort(function (a, b) { return b.created_at.localeCompare(a.created_at); });
-    if (!list.length) return null;
-    var body = list.slice(0, 3).map(function (n) {
-      return h("div", { cls: "prep" }, [h("div", { cls: "tt" }, [newTag(), n.title]), h("div", { cls: "dim", text: noteWhen(n) + ". " + n.source })]);
-    });
-    if (list.length > 3) body.push(h("div", { cls: "more", "data-n": String(list.length - 3), text: "+" + (list.length - 3) + " more under Plan" }));
-    return card("Just added", body, "added");
-  }
   function newTag() { return h("span", { cls: "newtag", text: "New" }); }
 
   function countdownCard() {
@@ -387,7 +379,7 @@
     var body = list.length ? list.slice(0, 5).map(function (c) {
       var n = Math.round((Date.parse(c.day) - Date.parse(t)) / 864e5);
       return h("div", { cls: "cd" }, [h("div", { cls: "cd-n", text: String(n) }), h("div", null, [h("div", { cls: "cd-t", text: c.title }), h("div", { cls: "cd-d", text: n === 0 ? "Today" : n === 1 ? "day to go" : "days to go" })])]);
-    }) : [h("div", { cls: "empty", text: "No countdowns yet. Add one under Plan, Add by hand." })];
+    }) : [h("div", { cls: "empty", text: "No countdowns yet. Add one from the menu: Plan, then Add by hand." })];
     return card("Countdowns", body, "counts");
   }
 
@@ -426,7 +418,7 @@
     }
     eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { body.push(whoRow(e, tm, "family")); });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
-    return card("Tomorrow, " + DAYS[dow(tm)], body);
+    return card("Tomorrow, " + DAYS[dow(tm)], body, "tmrw");
   }
 
   function morningTimer(full) {
@@ -575,7 +567,7 @@
     return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
       h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true }), photoCard()]),
-      h("div", { cls: "col c-plans" }, [weekAheadCard(), justAddedCard()])
+      h("div", { cls: "col c-plans" }, [weekAheadCard()])
     ])]));
   }
 
@@ -643,8 +635,8 @@
     sched.classList.add("sched"); if (tonight) tonight.classList.add("tonight");
     var left = school ? morningKidsCard(tm, "Get the kids ready", { acts: true }) : null, dress = dressDay(tm);
     var special = !school && dress.length ? h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }) : null;
-    var grid = school ? h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [left, readyCard(), justAddedCard()]), h("div", { cls: "col" }, [tonight, sched, todoCard()])])
-      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, readyCard()]), h("div", { cls: "col" }, [todoCard(), comingDaysCard(), justAddedCard(), photoCard()])]);
+    var grid = school ? h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [left, readyCard()]), h("div", { cls: "col" }, [tonight, sched, todoCard(), photoCard()])])
+      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, readyCard()]), h("div", { cls: "col" }, [todoCard(), comingDaysCard(), photoCard()])]);
     return h("div", { cls: "stack" }, [band, grid]);
   }
   // What a kid has on besides pickup and club.
@@ -663,7 +655,7 @@
       body.push(h("div", { cls: "ev kidrow" }, [kidPic(k),
         h("div", { cls: "w" }, [h("div", { cls: "kn", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }), pu ? h("div", { text: pickupText(pu) }) : null, act.length ? h("div", { cls: "loc", text: act.join(", ") }) : null])]));
     });
-    return body.length ? card("After school", body) : null;
+    return body.length ? card("After school", body, "aschool") : null;
   }
 
   function viewToday() {
@@ -673,10 +665,11 @@
     if (inMorning() || /[?&]morning\b/.test(location.search)) return viewMorning();
     var top = [morningTimer(), alerts()].filter(Boolean);
     // After drop-off: lunches are packed and kids are dressed, so the middle is the rest of today's schedule.
-    var grid = h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), comingDaysCard(), countdownCard(), verseCard()]),
+    var grid = h("div", { cls: "grid3 daygrid" }, [
+      // Left: getting ready for what's next. Middle: the rest of today. Right: looking forward.
+      h("div", { cls: "col c-prep" }, [todoCard(), readyCard(), afterSchoolCard(today())]),
       h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return PICKUP.test(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), photoCard()]),
-      h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), tomorrowCard(), justAddedCard()])
+      h("div", { cls: "col c-plans" }, [tomorrowCard(), comingDaysCard(), countdownCard(), verseCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
   }
@@ -817,22 +810,29 @@
       h("div", { cls: "col" }, [comingUpCard(), foodCard()])
     ]);
   }
+  // What Claude or Alexa added in the last week, newest first, so it's easy to check and undo.
+  function viewAdded() {
+    var list = ((S.data && S.data.notes) || []).filter(function (n) { return n.source && Date.now() - Date.parse(n.created_at) < 7 * 864e5; })
+      .sort(function (a, b) { return Date.parse(b.created_at) - Date.parse(a.created_at); });
+    var body = list.length ? list.map(noteRow) : [h("div", { cls: "empty", text: "Nothing in the last week. What Claude or Alexa adds shows up here." })];
+    return card("Just added", body);
+  }
   // Everything added for the days ahead (mostly by Hannah's Claude), so it can be checked and removed.
   var KIND_LABEL = { special: "Special day", forget: "Don't forget", after: "After school", event: "Event" };
+  function noteRow(n) {
+    var kids = (S.data && S.data.kids) || [];
+    var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];
+    var when = n.day ? shortDate(n.day) + (n.end_day ? " to " + shortDate(n.end_day) : "") : noteWhen(n);
+    return h("div", { cls: "item" }, [
+      h("div", { style: "flex:1" }, [h("div", { cls: "tt" }, [isNew(n) ? newTag() : null, h("span", { cls: "kl", text: KIND_LABEL[n.kind] + ": " }), noteText(n)]),
+        h("div", { cls: "dim" }, [h("span", { style: k ? "color:" + KID_COLOR[k.name] : "", text: k ? k.name : "Everyone" }), ". " + when + (n.source ? ". " + n.source : "")])]),
+      h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+    ]);
+  }
   function comingUpCard() {
-    var kids = (S.data && S.data.kids) || [], t = today(), until = addDays(t, 30);
-    var who = function (id) { var k = kids.filter(function (x) { return x.id === id; })[0]; return k ? k.name : "Everyone"; };
-    var notes = ((S.data && S.data.notes) || []).filter(function (n) { return !n.day || ((n.end_day || n.day) >= t && n.day <= until); })
-      .sort(function (a, b) { return (a.day || "0").localeCompare(b.day || "0"); });
-    var body = notes.map(function (n) {
-      var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];
-      var when = n.day ? shortDate(n.day) + (n.end_day ? " to " + shortDate(n.end_day) : "") : noteWhen(n);
-      return h("div", { cls: "item" }, [
-        h("div", { style: "flex:1" }, [h("div", { cls: "tt" }, [isNew(n) ? newTag() : null, h("span", { cls: "kl", text: KIND_LABEL[n.kind] + ": " }), noteText(n)]),
-          h("div", { cls: "dim" }, [h("span", { style: k ? "color:" + KID_COLOR[k.name] : "", text: who(n.kid_id) }), ". " + when + (n.source ? ". " + n.source : "")])]),
-        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
-      ]);
-    });
+    var t = today(), until = addDays(t, 30);
+    var body = ((S.data && S.data.notes) || []).filter(function (n) { return !n.day || ((n.end_day || n.day) >= t && n.day <= until); })
+      .sort(function (a, b) { return (a.day || "0").localeCompare(b.day || "0"); }).map(noteRow);
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing yet. Ask Claude to add things from a newsletter or bulletin, or use Add by hand." }));
     return card("Coming up", body, "coming");
   }
@@ -997,6 +997,8 @@
   }
 
   // ---------- render ----------
+  function goTab(name) { S.menu = false; S.tab = name; location.hash = name; render(); window.scrollTo(0, 0); }
+  document.addEventListener("click", function (e) { if (S.menu && !e.target.closest(".burgerbox")) { S.menu = false; renderTabs(); } });
   function renderTabs() {
     var nav = document.getElementById("tabs");
     nav.innerHTML = "";
@@ -1004,8 +1006,14 @@
     TABS.forEach(function (t) {
       var on = S.tab === t[0] || (t[0] === "today" && S.tab.slice(0, 4) === "kid:"), left = 0;
       if (t[0] === "chores") ((S.data && S.data.kids) || []).forEach(function (k) { left += choresLeft(k.id); });
-      nav.appendChild(h("button", { cls: on ? "on" : "", onclick: function () { S.tab = t[0]; location.hash = t[0]; render(); window.scrollTo(0, 0); } }, [t[1], countBadge(left, "chores left")]));
+      nav.appendChild(h("button", { cls: on ? "on" : "", onclick: function () { goTab(t[0]); } }, [t[1], countBadge(left, "chores left")]));
     });
+    var inMenu = MENU.some(function (t) { return t[0] === S.tab; });
+    var btn = h("button", { cls: "burger" + (inMenu || S.menu ? " on" : ""), "aria-label": "Menu", "aria-expanded": S.menu ? "true" : "false", onclick: function (e) { e.stopPropagation(); S.menu = !S.menu; renderTabs(); } });
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+    nav.appendChild(h("div", { cls: "burgerbox" }, [btn, S.menu ? h("div", { cls: "menu" }, MENU.map(function (t) {
+      return h("button", { cls: S.tab === t[0] ? "on" : "", text: t[1], onclick: function () { goTab(t[0]); } });
+    })) : null]));
   }
   function renderClock() {
     var p = parts(new Date());
@@ -1035,6 +1043,7 @@
     else if (S.tab === "adam") next = viewPerson("adam", "Adam");
     else if (S.tab === "hannah") next = viewPerson("hannah", "Hannah");
     else if (S.tab === "chores") next = viewChores();
+    else if (S.tab === "added") next = viewAdded();
     else if (S.tab.slice(0, 4) === "kid:") next = viewKid(S.tab.slice(4));
     else next = viewToday();
     if (view.firstChild === next) return;
@@ -1057,9 +1066,9 @@
     }
     if (S.code && S.data && S.tab === "today") fitTablet(view);
   }
-  // Tablet in landscape: no scrolling on Today. Long columns lose rows ("+2 more"). What was just added, the verse
-  // and the countdowns then go wherever they fit, their usual column first. The photo takes the biggest space left,
-  // at the photo's own shape.
+  // Tablet in landscape: no scrolling on Today. Long columns lose rows ("+2 more"). The photo goes in the middle
+  // column if there's a good-sized space, otherwise in the emptiest one, at the photo's own shape. The verse and the
+  // countdowns take what's left, their usual column first.
   function trimRows(col, sel, keep, over) {
     var rows = [].slice.call(col.querySelectorAll(sel));
     while (over(col) && rows.length > keep) {
@@ -1077,26 +1086,32 @@
     var room = window.innerHeight - 10 - (grid.getBoundingClientRect().top - document.getElementById("stage").getBoundingClientRect().top);
     var gap = 12, cols = [].slice.call(grid.children), over = function (c) { return c.offsetHeight > room; };
     if (photo) photo.remove();
-    // In the evening tomorrow's schedule comes first, so to-dos only take the room it leaves.
-    var floats = (grid.classList.contains("grid-m") ? [".todo", ".added"] : [".added", ".verse", ".counts"]).map(function (q) {
+    var evening = grid.classList.contains("grid-m"), GOOD = 220;
+    var floats = [".todo", ".verse", ".counts"].map(function (q) {
       var el = grid.querySelector(".card" + q), home = el && el.parentNode;
       if (el) el.remove();
       return { el: el, home: home };
     }).filter(function (f) { return f.el; });
-    cols.forEach(function (c) { trimRows(c, ".todo .item", 1, over); trimRows(c, ".days .ev", 2, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
-    floats.forEach(function (f) {
-      var tries = [f.home].concat(cols.filter(function (c) { return c !== f.home; }).sort(function (a, b) { return a.offsetHeight - b.offsetHeight; }));
-      if (tries.some(function (c) { c.appendChild(f.el); if (!over(c)) return true; f.el.remove(); return false; })) return;
-      if (!f.el.matches(".added, .todo")) return;
-      var c = tries.slice().sort(function (a, b) { return a.offsetHeight - b.offsetHeight; })[0];
-      c.appendChild(f.el); trimRows(c, ".added .prep", 1, over); trimRows(c, ".todo .item", 1, over);
-      if (over(c)) f.el.remove();
-    });
-    if (!photo) return;
-    var best = cols.map(function (c) { return { c: c, left: room - c.offsetHeight - (c.children.length ? gap : 0) }; }).sort(function (a, b) { return b.left - a.left; })[0];
-    if (best.left < 170) return;
-    best.c.appendChild(photo);
-    photo.style.height = Math.floor(Math.min(best.left, best.c.clientWidth * +photo.getAttribute("data-ratio"))) + "px";
+    cols.forEach(function (c) { trimRows(c, ".days .ev", 2, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
+    var left = function (c) { return room - c.offsetHeight - (c.children.length ? gap : 0); };
+    var emptiest = function () { return cols.slice().sort(function (a, b) { return left(b) - left(a); })[0]; };
+    var day = grid.classList.contains("daygrid"); // the day view saves the photo a place first
+    if (!day) placeFloats();
+    if (photo) {
+      var spot = day && left(cols[1]) >= GOOD ? cols[1] : emptiest();
+      if (!evening) trimRows(spot, ".days .ev", 2, function (c) { return left(c) < GOOD; });
+      if (left(spot) >= 170) {
+        photo.style.height = Math.floor(Math.min(left(spot), spot.clientWidth * +photo.getAttribute("data-ratio"))) + "px";
+        spot.appendChild(photo);
+      }
+    }
+    if (day) placeFloats();
+    function placeFloats() {
+      floats.forEach(function (f) {
+        [f.home].concat(cols.filter(function (c) { return c !== f.home; }).sort(function (a, b) { return a.offsetHeight - b.offsetHeight; }))
+          .some(function (c) { c.appendChild(f.el); if (!over(c)) return true; f.el.remove(); return false; });
+      });
+    }
   }
 
   // ---------- burn-in care ----------
@@ -1134,6 +1149,7 @@
   function touch() { touched = Date.now(); }
   ["pointerdown", "keydown", "input", "scroll"].forEach(function (e) { document.addEventListener(e, touch, { passive: true, capture: true }); });
   function idleCheck() {
+    if (S.code && S.menu && Date.now() - touched > 60000) { S.menu = false; renderTabs(); }
     if (!S.code || S.tab === "today" || window.innerWidth <= 860 || Date.now() - touched < 180000) return;
     S.tab = "today"; S.sub = "lunch"; S.lunchEdit = null; S.dayOffset = { adam: 0, hannah: 0 }; location.hash = "today";
     if (document.activeElement) document.activeElement.blur();
@@ -1152,7 +1168,7 @@
   function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); loadPhotos(); loadBoard(); }
 
   // ---------- start ----------
-  window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); } });
+  window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && isTab(t)) { S.tab = t; render(); } });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshAll(); });
   render();
   refreshAll();
