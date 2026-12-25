@@ -175,6 +175,35 @@
     var done = function () { delete S.hidden[x.id]; return loadData(); };
     showUndo("Removed \u201c" + name + "\u201d", done, function () { rpc(fn, { p_code: S.code, p_id: x.id }).then(done, done); });
   }
+  // Every remove button takes two taps: the first turns it into a red "Remove?", which goes back to normal after 5 seconds.
+  function xButton(x, remove, cls, label) {
+    var btn = h("button", { onclick: function () {
+      var asked = S.confirm && S.confirm.id === x.id ? Date.now() - S.confirm.at : 0;
+      if (asked && asked < 400) return; // a double tap doesn't count as a yes
+      if (!asked) {
+        S.confirm = { id: x.id, at: Date.now() }; paint();
+        [].forEach.call(document.querySelectorAll("button.sure"), function (b) { if (b !== btn) b.paint(); });
+        setTimeout(function () {
+          if (S.confirm && S.confirm.id === x.id && Date.now() - S.confirm.at >= 4900) S.confirm = null;
+          [].forEach.call(document.querySelectorAll("button.sure"), function (b) { b.paint(); });
+        }, 5000);
+        return;
+      }
+      S.confirm = null; paint();
+      // Hide the row directly too: the page doesn't redraw while a form on it is half filled in.
+      var row = btn.closest(".item") || btn; row.hidden = true;
+      remove(x);
+      var u = S.undo, back = u.back; u.back = function () { row.hidden = false; back(); };
+    } });
+    function paint() {
+      var sure = !!S.confirm && S.confirm.id === x.id;
+      btn.className = (cls || "x") + (sure ? " sure" : "");
+      btn.textContent = sure ? "Remove?" : label || "\u00d7";
+      btn.setAttribute("aria-label", (sure ? "Tap again to remove " : "Remove ") + (x.title || x.food));
+    }
+    btn.paint = paint; paint();
+    return btn;
+  }
   function removeItem(it) { removeWithUndo(it, it.title, "jarvis_item_remove"); }
   function finishItem(it) { toggleItem(it); showUndo("Done: " + it.title, function () { toggleItem(it); }); }
   function addCountdown(tIn, dIn) {
@@ -831,7 +860,7 @@
     return h("div", { cls: "item" }, [
       h("div", { style: "flex:1" }, [h("div", { cls: "tt" }, [isNew(n) ? newTag() : null, h("span", { cls: "kl", text: KIND_LABEL[n.kind] + ": " }), noteText(n)]),
         h("div", { cls: "dim" }, [h("span", { style: k ? "color:" + KID_COLOR[k.name] : "", text: k ? k.name : "Everyone" }), ". " + when + (n.source ? ". " + n.source : "")])]),
-      h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+      xButton(n, removeNote)
     ]);
   }
   function comingUpCard() {
@@ -847,7 +876,7 @@
     var kids = (S.data && S.data.kids) || [], food = (S.data && S.data.food) || [], body = [];
     kids.forEach(function (k) {
       var mine = food.filter(function (f) { return f.kid_id === k.id; });
-      var chip = function (f) { return h("button", { cls: "fchip" + (f.likes ? " yes" : " no"), text: f.food + "  \u00d7", "aria-label": "Remove " + f.food, onclick: function () { removeFood(f); } }); };
+      var chip = function (f) { return xButton(f, removeFood, "fchip" + (f.likes ? " yes" : " no"), f.food + "  \u00d7"); };
       body.push(h("div", { cls: "fkid" }, [h("div", { cls: "nm", style: "color:" + KID_COLOR[k.name], text: k.name }),
         h("div", { cls: "frow" }, [h("span", { cls: "fl", text: "Likes" })].concat(mine.filter(function (f) { return f.likes; }).map(chip))),
         h("div", { cls: "frow" }, [h("span", { cls: "fl", text: "Won't eat" })].concat(mine.filter(function (f) { return !f.likes; }).map(chip)))]));
@@ -886,7 +915,7 @@
       return h("div", { cls: "item" + (it.done ? " done" : "") }, [
         h("button", { cls: "chk", "aria-label": "Done", text: it.done ? "\u2713" : "", onclick: function () { toggleItem(it); } }),
         h("div", { cls: "tt", style: "flex:1", text: it.title }),
-        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeItem(it); } })
+        xButton(it, removeItem)
       ]);
     }) : [h("div", { cls: "empty", text: "Nothing here." })];
     body.push(h("div", { cls: "add" }, [input, h("button", { text: "Add", onclick: function () { addItem(list, input); } }),
@@ -908,7 +937,7 @@
     var body = notes.length ? notes.map(function (n) {
       return h("div", { cls: "item" }, [
         h("div", { style: "flex:1" }, [h("div", { cls: "tt", text: noteText(n) }), h("div", { cls: "dim", text: who(n.kid_id) + ". " + noteWhen(n) })]),
-        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+        xButton(n, removeNote)
       ]);
     }) : [h("div", { cls: "empty", text: hint })];
     var draft = S.noteDraft[kind];
@@ -944,7 +973,7 @@
       var when = shortDate(n.day) + (n.end_day ? " to " + shortDate(n.end_day) : "") + (n.at ? ", " + hm12(n.at) : "");
       return h("div", { cls: "item" }, [
         h("div", { style: "flex:1" }, [h("div", { cls: "tt", text: n.title }), h("div", { cls: "dim", text: who(n.kid_id) + ". " + when + (n.source ? ". " + n.source : "") })]),
-        h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
+        xButton(n, removeNote)
       ]);
     }));
   }
@@ -954,7 +983,7 @@
     var tIn = h("input", { type: "text", placeholder: "Event name", maxlength: "80" });
     var dIn = h("input", { type: "date", min: today() });
     var cdBody = cds.map(function (c) {
-      return h("div", { cls: "item" }, [h("div", { style: "flex:1", text: c.title }), h("div", { cls: "dim", text: shortDate(c.day) }), h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeCountdown(c); } })]);
+      return h("div", { cls: "item" }, [h("div", { style: "flex:1", text: c.title }), h("div", { cls: "dim", text: shortDate(c.day) }), xButton(c, removeCountdown)]);
     });
     if (!cdBody.length) cdBody.push(h("div", { cls: "empty", text: "No countdowns yet." }));
     cdBody.push(h("div", { cls: "add" }, [tIn, dIn, h("button", { text: "Add", onclick: function () { addCountdown(tIn, dIn); } })]));

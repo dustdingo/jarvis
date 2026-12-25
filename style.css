@@ -402,3 +402,7 @@ td.lc .lw svg { display: none; }
 .menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 40; width: 230px; background: #12171d; border: 2px solid #34404c; border-radius: 16px; padding: 8px; }
 #tabs .menu button { display: block; width: 100%; text-align: left; min-height: 56px; padding: 0 18px; border-radius: 10px; font-size: 21px; color: var(--ink); }
 @media (max-width: 860px) { .menu { top: auto; bottom: calc(100% + 14px); right: 4px; } #tabs .burger { padding: 9px 8px; } }
+
+/* Second tap to remove */
+.item[hidden], .fchip[hidden] { display: none; }
+.item .x.sure, .fchip.sure { width: auto; min-width: 108px; padding: 0 14px; border-radius: 12px; border: 0; background: #c5281c; color: #fff; font-size: 19px; font-weight: 800; }

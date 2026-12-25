@@ -33,7 +33,7 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - The menu button holds Just added (what Claude or Alexa added in the last week) and Plan.
 - Tap a kid's picture for their own page. Red badges count the chores they still have today in Chore Royale (from 2 PM on school days).
 - Who's picking up: an "After school" note titled `Pickup: <name>`, for one kid or everyone. Half-day times are `half_pickup` in `jarvis_kid_info`.
-- Removing something shows an Undo for 10 seconds. The kitchen tablet returns to Today after 3 minutes without a touch. Data more than 30 minutes old gets a "Can't refresh" line.
+- Every × takes a second tap ("Remove?") to confirm. Removing something shows an Undo for 10 seconds. The kitchen tablet returns to Today after 3 minutes without a touch. Data more than 30 minutes old gets a "Can't refresh" line.
 - Trash reminder: the evening before and the morning of `trashDay` in `config.js` (Thursday).
 - No-school and half days: `jarvis_school_calendar` (BCSD 2026-27, December onward). Alerts show up to 4 days ahead; the timer and lunch toggles skip days off.
 - Verse of the day: `jarvis-verse` function, ESV text, one verse per day from a fixed list. Needs the `ESV_API_KEY` edge function secret.
