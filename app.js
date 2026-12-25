@@ -234,8 +234,32 @@
   }
   function byTime(a, b) { return (a.allDay ? "00:00" : a.start).localeCompare(b.allDay ? "00:00" : b.start); }
   function eventsOn(name, day) {
-    var list = feed(name).events.filter(function (e) { return e.date === day; });
+    var off = skippedTopics(day);
+    var list = feed(name).events.filter(function (e) { return e.date === day && !off.some(function (re) { return re.test(e.title); }); });
     return name === "family" ? list.concat(addedEvents(day)).sort(byTime) : list;
+  }
+  // Weekly plans (violin on Tuesdays) meet the calendars by topic, the first real word of the title.
+  function topicRe(n) {
+    if (!n.weekdays || PICKUP.test(n.title)) return null;
+    var w = n.title.toLowerCase().match(/[a-z]{4,}/);
+    return w ? new RegExp("\\b" + w[0] + "\\b", "i") : null;
+  }
+  // "No violin this Tuesday" hides the calendar's violin too, not only the weekly plan.
+  function skippedTopics(day) {
+    return ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "after" && (n.skip_days || []).indexOf(day) >= 0; }).map(topicRe).filter(Boolean);
+  }
+  // A weekly plan on one day: gone when the calendar already shows it for that kid or school is out,
+  // and marked "usually" when both parents' calendars are in and neither has it.
+  function weeklyOn(n, day) {
+    var re = topicRe(n), kid = ((S.data && S.data.kids) || []).filter(function (k) { return k.id === n.kid_id; })[0];
+    if (!re) return schoolDay(day) ? n : null;
+    var hits = [];
+    ["kids", "family", "hannah", "adam"].forEach(function (f) { hits = hits.concat(feed(f).events.filter(function (e) { return e.date === day && !e.allDay && re.test(e.title); })); });
+    if (kid && hits.some(function (e) { return new RegExp("\\b" + kid.name + "\\b", "i").test(e.title) && !isPickup(e.title); })) return null;
+    if (hits.length) return n;
+    if (!schoolDay(day)) return null;
+    var known = feed("adam").status === "ok" && feed("hannah").status === "ok" && day <= addDays(today(), 7);
+    return known ? Object.assign({}, n, { usual: true }) : n;
   }
   // One parent's day: their own calendar plus everything shared.
   function personEvents(name, day) {
@@ -261,8 +285,8 @@
   function notesFor(kind, day, kidId) {
     return ((S.data && S.data.notes) || []).filter(function (n) {
       if (n.kind !== kind || (n.kid_id || null) !== (kidId || null)) return false;
-      return n.day ? (day >= n.day && day <= (n.end_day || n.day)) : (n.weekdays || []).indexOf(isoDow(day)) >= 0;
-    });
+      return n.day ? (day >= n.day && day <= (n.end_day || n.day)) : (n.weekdays || []).indexOf(isoDow(day)) >= 0 && (n.skip_days || []).indexOf(day) < 0;
+    }).map(function (n) { return kind === "after" && !n.day ? weeklyOn(n, day) : n; }).filter(Boolean);
   }
   // Calendar events about one kid (any calendar, title mentions the kid's name), and pickups ("Pickup ...").
   var FEEDS_ALL = ["kids", "family", "hannah", "adam"];
@@ -323,13 +347,13 @@
     if (evs[0]) return { at: evs[0].start, why: /club/i.test(evs[0].title) ? "club" : "", who: who };
     // On a half day the weekly club is off, so only something set for that exact date counts.
     var n = notes.filter(function (x) { return x.at && (!half || x.day) && (PICKUP.test(x.title) || (x.kid_id && /club/i.test(x.title))); })[0];
-    if (n) return { at: n.at, why: /club/i.test(n.title) ? "club" : "", who: who };
+    if (n) return { at: n.at, why: /club/i.test(n.title) ? "club" : "", who: who, usual: n.usual };
     if (half) return kid.half_pickup ? { at: kid.half_pickup, why: "half day", who: who } : null;
     var club = kidEvents(day, kid).filter(function (e) { return /club/i.test(e.title); })[0];
     if (club) return { at: club.end || club.start, why: "club", who: who };
     return kid.pickup ? { at: kid.pickup, why: "", who: who } : null;
   }
-  function pickupText(p) { return p ? "Pickup " + hm12(p.at).replace(" PM", "").replace(" AM", "") + (p.who ? " with " + p.who : "") + (p.why ? " (" + p.why + ")" : "") : ""; }
+  function pickupText(p) { return p ? "Pickup " + hm12(p.at).replace(" PM", "").replace(" AM", "") + (p.who ? " with " + p.who : "") + (p.why ? " (" + p.why + (p.usual ? ", usually" : "") + ")" : "") : ""; }
   // Whose event is it: a kid named in the title, else the calendar it came from.
   function whoOf(e, feedName) {
     var kids = (S.data && S.data.kids) || [];
@@ -359,7 +383,7 @@
     return h("button", { cls: "kpic", "aria-label": "Open " + k.name + "'s page", onclick: function () { openKid(k); } }, [h("img", { src: KID_IMG[k.name] || "", alt: "" }), countBadge(choresLeft(k.id), "chores left")]);
   }
   function isNew(n) { return !!n.source && Date.now() - Date.parse(n.created_at) < 864e5; }
-  function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : ""); }
+  function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : "") + (n.usual ? " (usually)" : ""); }
   function inEvening() { var w = CFG.eveningWindow || ["19:00", "22:00"], now = nowHM(); return now >= w[0] && now < w[1]; }
   function inMorning() {
     var w = CFG.morningWindow || ["05:30", "08:00"], now = nowHM();

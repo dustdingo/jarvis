@@ -32,7 +32,9 @@ When the user shares a school newsletter, church bulletin, flyer, email or notes
 Use who = the kid's name when it applies to one child, or "everyone". Always include source (e.g. "School newsletter, Jan 5").
 School lunch: kids pack unless marked buying. Use lunch_plan to see menus, choices and each kid's food likes, set_lunch to mark buying or packing, and set_food to record foods a kid likes or won't eat. When asked to plan lunches, mark buying on days the menu has something that kid likes and nothing they won't eat, then report what you set.
 Get-ready reminders: prep_rules adds a rule like "Book club, 3 days before: finish the book"; the tablet then flags matching calendar events ahead of time on that person's page.
-Before adding, call list_items for that range to avoid duplicates. Show the user a short list of what you plan to add and add it once they agree, unless they asked you to just add it. Skip general announcements, fundraising pitches and anything already past. Dates are Eastern time; today is given by family_info.`;
+Weekly plans use weekdays. When one week is off, find the weekly item with list_items and call skip_day.
+Quick notes ("Lily needs her library book tomorrow"): add them right away and confirm in one short line. Only ask if the day or the child is unclear.
+Before adding from a newsletter, call list_items for that range to avoid duplicates. Show the user a short list of what you plan to add and add it once they agree, unless they asked you to just add it. Skip general announcements, fundraising pitches and anything already past. Dates are Eastern time; today is given by family_info.`;
 async function instructions() {
   const { data } = await db.from("jarvis_config").select("value").eq("key", "mcp_instructions").maybeSingle();
   return String(data?.value || GENERIC).replace("{KIDS}", Object.values(NAMES).join(", "));
@@ -114,11 +116,18 @@ const TOOLS = [
     },
   },
   {
+    name: "skip_day",
+    description: "Skip one date of a weekly item without deleting it, e.g. 'no violin this Tuesday'. Also hides the matching calendar event on the tablet that day. undo=true puts it back. For a one-time change of time, skip the date and add a dated item with the new time and a different first word (e.g. 'Moved: violin').",
+    inputSchema: { type: "object", properties: { id: { type: "string", description: "The weekly item's id from list_items" }, date: { type: "string", description: "YYYY-MM-DD" }, undo: { type: "boolean" } }, required: ["id", "date"] },
+  },
+  {
     name: "remove_item",
-    description: "Remove an item by the id that list_items shows.",
+    description: "Remove an item for good by the id that list_items shows. To cancel only one week of a weekly item, use skip_day.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ];
+
+const READ_ONLY = new Set(["family_info", "list_items", "lunch_plan"]);
 
 async function familyInfo() {
   const t = today();
@@ -173,11 +182,22 @@ async function addItems(items: any[]) {
 
 async function listItems(from?: string, to?: string) {
   const f = isDate(from) ? from! : today(), t = isDate(to) ? to! : addDays(f, 45);
-  const { data: notes } = await db.from("jarvis_notes").select("id,kind,kid_id,title,day,end_day,weekdays,at,source").order("day", { nullsFirst: true });
+  const { data: notes } = await db.from("jarvis_notes").select("id,kind,kid_id,title,day,end_day,weekdays,skip_days,at,source").order("day", { nullsFirst: true });
   const inRange = (notes ?? []).filter((n: any) => !n.day || ((n.end_day ?? n.day) >= f && n.day <= t))
-    .map((n: any) => ({ id: n.id, kind: n.kind, who: n.kid_id ? NAMES[n.kid_id] : "everyone", title: n.title, date: n.day, end_date: n.end_day, weekdays: n.weekdays, time: n.at, source: n.source }));
+    .map((n: any) => ({ id: n.id, kind: n.kind, who: n.kid_id ? NAMES[n.kid_id] : "everyone", title: n.title, date: n.day, end_date: n.end_day, weekdays: n.weekdays, skipped_dates: n.skip_days?.length ? n.skip_days : undefined, time: n.at, source: n.source }));
   const { data: cds } = await db.from("jarvis_countdowns").select("id,title,day").gte("day", today()).order("day");
   return { from: f, to: t, items: inRange, countdowns: (cds ?? []).map((c: any) => ({ id: c.id, kind: "countdown", title: c.title, date: c.day })) };
+}
+
+async function skipDay(a: any) {
+  if (!/^[0-9a-f-]{36}$/i.test(a?.id ?? "") || !isDate(a?.date)) return { ok: false, reason: "need an id and a date" };
+  const { data: n } = await db.from("jarvis_notes").select("title,weekdays,skip_days").eq("id", a.id).maybeSingle();
+  if (!n?.weekdays?.length) return { ok: false, reason: "not a weekly item" };
+  const wd = new Date(a.date + "T12:00:00Z").getUTCDay() || 7;
+  if (!n.weekdays.includes(wd)) return { ok: false, reason: `${n.title} isn't on that weekday` };
+  const keep = (n.skip_days ?? []).filter((d: string) => d !== a.date && d >= addDays(today(), -7));
+  const { error } = await db.from("jarvis_notes").update({ skip_days: a.undo ? keep : [...keep, a.date] }).eq("id", a.id);
+  return error ? { ok: false, reason: error.message } : { ok: true, [a.undo ? "back_on" : "skipped"]: `${n.title}, ${a.date}` };
 }
 
 async function removeItem(id: string) {
@@ -254,6 +274,7 @@ async function callTool(name: string, args: any) {
     case "family_info": return await familyInfo();
     case "add_items": return await addItems(args?.items ?? []);
     case "list_items": return await listItems(args?.from, args?.to);
+    case "skip_day": return await skipDay(args);
     case "remove_item": return await removeItem(args?.id);
     case "lunch_plan": return await lunchPlan(args?.from, args?.to);
     case "set_lunch": return await setLunch(args?.items ?? []);
@@ -277,7 +298,7 @@ async function handle(msg: any) {
         instructions: await instructions(),
       });
     case "ping": return ok({});
-    case "tools/list": return ok({ tools: TOOLS });
+    case "tools/list": return ok({ tools: TOOLS.map((t) => ({ ...t, annotations: { readOnlyHint: READ_ONLY.has(t.name), destructiveHint: t.name === "remove_item", openWorldHint: false } })) });
     case "tools/call":
       try {
         const out = await callTool(params?.name, params?.arguments ?? {});
