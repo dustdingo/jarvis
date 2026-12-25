@@ -256,8 +256,8 @@
     var hits = [];
     ["kids", "family", "hannah", "adam"].forEach(function (f) { hits = hits.concat(feed(f).events.filter(function (e) { return e.date === day && !e.allDay && re.test(e.title); })); });
     if (kid && hits.some(function (e) { return new RegExp("\\b" + kid.name + "\\b", "i").test(e.title) && !isPickup(e.title); })) return null;
-    if (hits.length) return n;
-    if (!schoolDay(day)) return null;
+    if (hits.length && (schoolDay(day) || hits.some(function (e) { return !isPickup(e.title); }))) return n;
+    if (!schoolDay(day)) return null; // a weekly club pickup left on the calendar during a break doesn't count
     var known = feed("adam").status === "ok" && feed("hannah").status === "ok" && day <= addDays(today(), 7);
     return known ? Object.assign({}, n, { usual: true }) : n;
   }
@@ -467,6 +467,18 @@
     return null;
   }
 
+  // Everything not to forget on a day, for everyone and then by kid.
+  function forgetList(day, datedOnly) {
+    var keep = function (n) { return n.day || !datedOnly; }, out = notesFor("forget", day, null).filter(keep).map(noteText);
+    ((S.data && S.data.kids) || []).forEach(function (k) { notesFor("forget", day, k.id).filter(keep).forEach(function (n) { out.push(k.name + ": " + noteText(n)); }); });
+    return out;
+  }
+  // Plans noted for a day (not from a calendar), for the days-off screens.
+  function noteActs(day) {
+    var out = notesFor("after", day, null).map(noteText);
+    ((S.data && S.data.kids) || []).forEach(function (k) { notesFor("after", day, k.id).forEach(function (n) { out.push(k.name + ": " + noteText(n)); }); });
+    return out;
+  }
   function tomorrowCard() {
     var tm = addDays(today(), 1), body = [];
     var dress = dressDay(tm);
@@ -478,10 +490,9 @@
       body.push(h("div", { cls: "muted", text: buyers.length ? "Buying lunch: " + buyers.join(", ") + "." : "Everyone is packing lunch." }));
       var hair = kids.filter(function (k) { return hairUp(k, tm); }).map(function (k) { return k.name; });
       if (hair.length) body.push(h("div", { cls: "muted", text: "Hair up: " + hair.join(", ") + "." }));
-      var fg = notesFor("forget", tm, null).map(noteText);
-      kids.forEach(function (k) { notesFor("forget", tm, k.id).forEach(function (n) { fg.push(k.name + ": " + noteText(n)); }); });
-      if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     }
+    var fg = forgetList(tm);
+    if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { body.push(whoRow(e, tm, "family")); });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
     return card("Tomorrow, " + DAYS[dow(tm)], body, "tmrw");
@@ -566,6 +577,10 @@
       });
       evs.sort(function (a, b) { return byTime(a.e, b.e); });
       if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
+      var fg = opts && opts.notes ? forgetList(d) : [], acts = opts && opts.notes ? noteActs(d) : [];
+      if (fg.length) body.push(h("div", { cls: "fg big", text: "Don't forget: " + fg.join(", ") }));
+      if (acts.length) body.push(h("div", { cls: "af big", text: acts.join(", ") }));
+      if (!evs.length && (fg.length || acts.length)) return;
       if (!evs.length) body.push(h("div", { cls: "empty", text: S.cal ? "Nothing planned." : S.calErr || "Loading..." }));
       var marked = false;
       evs.forEach(function (x) {
@@ -580,25 +595,30 @@
     return card(title, body);
   }
 
-  function weekAheadCard() {
-    var t = today(), body = [], kids = (S.data && S.data.kids) || [], shown = 0;
+  function weekAheadCard(shownDays) {
+    var t = today(), body = [], kids = (S.data && S.data.kids) || [], shown = 0, lastOff = "";
     for (var i = 1; i <= 7 && shown < 5; i++) {
       var d = addDays(t, i), info = schoolInfo(d), wk = dow(d) >= 1 && dow(d) <= 5;
-      if (!wk) continue;
+      var fg = forgetList(d), acts = noteActs(d);
+      // A weekend day gets a line only when something was noted for it and the plans card doesn't show it already.
+      if (!wk && ((shownDays || []).indexOf(d) >= 0 || !(fg.length || acts.length))) continue;
       shown++;
       var bits = [];
-      if (info) bits.push(info.kind === "off" ? "No school, " + info.label.toLowerCase() : info.label);
+      if (info && wk) { bits.push(info.kind !== "off" ? info.label : info.label === lastOff ? "No school" : "No school, " + info.label.toLowerCase()); lastOff = info.kind === "off" ? info.label : lastOff; }
       if (schoolDay(d)) {
         var buyers = kids.filter(function (k) { return isBuying(d, k.id); }).map(function (k) { return k.name; });
         bits.push(buyers.length ? "Buying: " + buyers.join(", ") : "All packing");
         var hair = kids.filter(function (k) { return hairUp(k, d); }).map(function (k) { return k.name; });
         if (hair.length) bits.push("Hair up: " + hair.join(", "));
       }
+      if (fg.length) bits.push("Don't forget: " + fg.join(", "));
+      bits = bits.concat(acts);
+      kids.forEach(function (k) { kidEvents(d, k).forEach(function (e) { bits.push(k.name + ": " + evText(e, k)); }); });
       dressDay(d).forEach(function (x) { bits.push(x); });
       eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
       body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
     }
-    return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })]);
+    return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })], "week");
   }
 
   // The days after tomorrow that have something different about them: no school, special days, buying lunch, clubs, shared events.
@@ -608,6 +628,8 @@
       var d = addDays(t, i), info = schoolInfo(d), bits = [];
       if (info && dow(d) >= 1 && dow(d) <= 5) bits.push(info.kind === "off" ? "No school, " + info.label.toLowerCase() : info.label);
       dressDay(d).forEach(function (x) { bits.push(x); });
+      var fg = forgetList(d, true);
+      if (fg.length) bits.push("Don't forget: " + fg.join(", "));
       eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
       kids.forEach(function (k) {
         var pu = pickupFor(d, k);
@@ -633,8 +655,8 @@
     if (dow(t) === 6) days.push(addDays(t, 1));
     return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true }), photoCard()]),
-      h("div", { cls: "col c-plans" }, [weekAheadCard()])
+      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true, notes: true }), photoCard()]),
+      h("div", { cls: "col c-plans" }, [weekAheadCard(days)])
     ])]));
   }
 
@@ -698,7 +720,7 @@
     ]);
     var tonight = plansCard("Still tonight", [t], function (e) { return e.allDay || isPickup(e.title) || (e.end || e.start) <= nowHM(); }, { next: true });
     if (!tonight.querySelector(".ev")) tonight = null;
-    var sched = plansCard("Tomorrow's schedule", [tm], function (e) { return isPickup(e.title); });
+    var sched = plansCard("Tomorrow's schedule", [tm], function (e) { return isPickup(e.title); }, { notes: !school });
     sched.classList.add("sched"); if (tonight) tonight.classList.add("tonight");
     var left = school ? morningKidsCard(tm, "Get the kids ready", { acts: true }) : null, dress = dressDay(tm);
     var special = !school && dress.length ? h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }) : null;
@@ -1159,7 +1181,7 @@
       if (el) el.remove();
       return { el: el, home: home };
     }).filter(function (f) { return f.el; });
-    cols.forEach(function (c) { trimRows(c, ".days .ev", 2, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
+    cols.forEach(function (c) { trimRows(c, ".days .ev", 2, over); trimRows(c, ".week .ev", 3, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
     var left = function (c) { return room - c.offsetHeight - (c.children.length ? gap : 0); };
     var emptiest = function () { return cols.slice().sort(function (a, b) { return left(b) - left(a); })[0]; };
     var day = grid.classList.contains("daygrid"); // the day view saves the photo a place first
