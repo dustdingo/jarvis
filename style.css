@@ -17,6 +17,7 @@
   --zelda: #b99cf5;
   --lily: #f59ac8;
   --titus: #6eaff0;
+  --everyone: #cbbfa6; /* shared family events */
   --radius: 16px;
   --gap: 16px;
 }
@@ -75,7 +76,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .kid img { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; opacity: .9; flex: none; }
 .kid .nm { font-size: 24px; font-weight: 800; }
 .kid .sub { font-size: 17px; font-weight: 600; color: var(--ink-2); margin-top: 2px; }
-.badge { display: inline-block; font-size: 14px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; padding: 3px 9px; border-radius: 7px; margin-left: 8px; vertical-align: 3px; white-space: nowrap; }
+.badge { display: inline-block; font-size: 16px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; padding: 3px 9px; border-radius: 7px; margin-left: 8px; vertical-align: 3px; white-space: nowrap; }
 .badge.hair { color: var(--warn); border: 2px solid #5a4620; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; flex: none; }
 .seg button { padding: 12px 14px; font-size: 18px; font-weight: 700; color: var(--ink-3); min-width: 96px; }
@@ -298,9 +299,7 @@ table.month.editing td.lc .pill { border-width: 2px; color: var(--ink); }
 .card.photo .pbg { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(24px) brightness(.35); }
 .card.photo img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; opacity: .92; }
 @media (min-width: 1100px) and (max-height: 820px) {
-  .fillcol { height: calc(100vh - 104px); }
-  .fillcol > .card:not(.photo) { flex: none; }
-  .fillcol > .photo { flex: 1 1 0; min-height: 0; }
+  .card.photo { flex: none; }
 }
 @media not all and (min-width: 1100px) and (max-height: 820px) { .card.photo img { height: 320px; } }
 
@@ -316,3 +315,78 @@ table.month.editing td.lc .pill { border-width: 2px; color: var(--ink); }
 .kidm .lw:not(.buy) { color: #ff8a7a; background: #2a0f0c; border-color: #6a2a22; }
 .kl { color: var(--ink-3); }
 @media (max-width: 860px) { .kidm .lw { width: 112px; } }
+
+/* Lunchbox on Packing, so the shape says it too */
+.lw svg { width: 1.15em; height: 1.15em; vertical-align: -.2em; margin-right: 7px; }
+td.lc .lw svg { display: none; }
+.kidm .lw { padding-left: 8px; padding-right: 8px; }
+
+/* Red count badges, like a phone app's */
+.count { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: #c5281c; color: #fff; font-size: 16px; font-weight: 800; line-height: 1; }
+#tabs .count { margin-left: 7px; }
+.kpic { position: relative; flex: none; line-height: 0; }
+.kpic .count { position: absolute; top: -8px; right: -8px; box-shadow: 0 0 0 3px var(--card); }
+.ev.kidrow { align-items: center; }
+.ev.kidrow img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; opacity: .9; }
+.ev .kn { font-size: 18px; font-weight: 800; }
+
+/* Now and Next in the schedule */
+.ev.next { background: #101821; border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+.ev .nx { color: var(--accent); font-size: 16px; font-weight: 800; }
+.newtag { display: inline-block; background: #143152; color: #a9d3ff; font-size: 16px; font-weight: 800; border-radius: 7px; padding: 1px 8px; margin-right: 8px; }
+.prep .tt { font-size: 20px; font-weight: 700; } .prep .dim { font-size: 17px; font-weight: 600; }
+
+/* Evening mode */
+.timer.eve { flex-wrap: nowrap; }
+.timer.eve > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 18px; }
+.evwx { font-size: 21px; font-weight: 700; color: var(--ink-2); margin-top: 2px; }
+.ka { font-size: 19px; font-weight: 700; color: var(--ink-2); margin-top: 4px; }
+
+/* A kid's own page */
+.khead { display: flex; align-items: center; gap: 16px; }
+.khead img { width: 84px; height: 84px; border-radius: 18px; object-fit: cover; opacity: .9; }
+.kname { flex: 1; font-size: 42px; font-weight: 800; }
+.kbtn { min-height: 52px; padding: 0 22px; border-radius: 14px; border: 2px solid var(--line); font-size: 20px; font-weight: 800; color: var(--ink-2); }
+.kline { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 700; padding: 10px 0; border-top: 1px solid var(--line); margin: 0; }
+.kline .dim { font-size: 18px; }
+.kday .fg.big { font-size: 24px; }
+
+/* Can't refresh, can't connect, and Undo */
+#stale { border: 2px solid #4a3c1c; color: var(--warn); border-radius: 12px; padding: 8px 14px; margin-bottom: 10px; font-size: 18px; font-weight: 800; }
+.offline { text-align: center; margin-top: 22vh; font-size: 22px; font-weight: 700; color: var(--ink-2); }
+.offline .tbig { font-size: 40px; font-weight: 800; color: var(--ink); }
+#undo { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 18px; max-width: calc(100vw - 28px); background: #1b222b; border: 2px solid #34404c; border-radius: 16px; padding: 10px 12px 10px 20px; font-size: 20px; font-weight: 700; }
+#undo[hidden] { display: none; }
+#undo button { min-height: 52px; padding: 0 22px; border-radius: 12px; background: #143152; color: #cfe6ff; font-weight: 800; }
+
+/* Finger-sized targets */
+.item .x { width: 48px; height: 48px; flex: none; font-size: 30px; }
+.chk { width: 44px; height: 44px; border-radius: 12px; }
+.fchip { min-height: 48px; padding: 5px 14px; }
+@media (max-width: 860px) {
+  #tabs button { min-height: 48px; position: relative; }
+  #tabs .count { position: absolute; top: -4px; right: -4px; margin: 0; }
+  #undo { bottom: calc(76px + env(safe-area-inset-bottom)); width: calc(100vw - 28px); justify-content: space-between; }
+  .kidm .lw { width: 134px; white-space: nowrap; } .kidm .lw svg { margin-right: 5px; }
+  .timer.eve { flex-wrap: wrap; } .timer.eve .alerts.in-timer { margin-left: 0; }
+  .khead { flex-wrap: wrap; } .khead img { width: 64px; height: 64px; } .kname { font-size: 34px; flex: 1 0 calc(100% - 90px); }
+  .ev.kidrow img { width: 48px; height: 48px; }
+  /* Evening: kids, then what's left tonight, then tomorrow */
+  .timer.eve + .grid-m { display: flex; flex-direction: column; align-items: stretch; gap: var(--gap); }
+  .timer.eve + .grid-m > .col { display: contents; }
+  .timer.eve + .grid-m .card { order: 5; }
+  .timer.eve + .grid-m .mkids { order: 1; } .timer.eve + .grid-m .tonight { order: 2; } .timer.eve + .grid-m .sched { order: 3; } .timer.eve + .grid-m .ready { order: 4; }
+  /* Plan: what's coming up first, then the long lunch list */
+  .lgrid { display: flex; flex-direction: column; align-items: stretch; } .lgrid > .col { display: contents; } .lgrid .coming { order: -1; }
+  /* Lunch grid: each day stacks, with the three kids side by side */
+  table.month, table.month tbody { display: block; }
+  table.month tr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+  table.month tr:has(th) { display: none; }
+  table.month tr.wk { border-top: 3px solid #2a3038; }
+  table.month tr td, table.month tr.wk td { border: 0; padding: 0; width: auto; }
+  table.month tr td.d { width: auto; font-size: 19px; }
+  table.month td.d, table.month td.dim { grid-column: 1 / -1; }
+  table.month td.dim:empty { display: none; }
+  td.lc::before { content: attr(data-kid); display: block; color: var(--kc); font-size: 16px; font-weight: 800; text-align: center; margin-bottom: 3px; }
+  td.lc .lw, .pill { min-width: 0; width: 100%; padding: 10px 2px; }
+}

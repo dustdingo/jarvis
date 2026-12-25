@@ -20,7 +20,8 @@
     pending: {}, gateErr: "", calErr: "", wxErr: "",
     noteDraft: { forget: { wds: [] }, after: { wds: [] } },
     sub: "lunch", lunchEdit: null, lunchEditUntil: 0,
-    photos: [], photoAt: 0
+    photos: [], photoAt: 0,
+    board: null, hidden: {}, undo: null, dataAt: 0, calAt: 0, wxAt: 0, dataErr: false
   };
   if (S.tab === "lunch" || S.tab === "lists") { S.sub = S.tab; S.tab = "plan"; }
   if (!TABS.some(function (t) { return t[0] === S.tab; })) S.tab = "today";
@@ -72,13 +73,23 @@
       });
     });
   }
+  // Anything just removed stays hidden while its Undo is still on screen.
+  function dropHidden(d) {
+    ["items", "notes", "food", "countdowns"].forEach(function (k) { d[k] = (d[k] || []).filter(function (x) { return !S.hidden[x.id]; }); });
+    return d;
+  }
   function lockOut() { localStorage.removeItem(CODE_KEY); S.code = ""; S.data = null; render(); }
   function loadData() {
     if (!S.code) return Promise.resolve();
     var t = today();
     return rpc("jarvis_get", { p_code: S.code, p_from: addDays(t, -1), p_to: addDays(t, 45) })
-      .then(function (d) { S.data = d; render(); })
-      .catch(function (e) { if (/locked/.test(e.message)) lockOut(); });
+      .then(function (d) { S.data = dropHidden(d); S.dataAt = Date.now(); S.dataErr = false; render(); })
+      .catch(function (e) { if (/locked/.test(e.message)) lockOut(); else { S.dataErr = true; render(); } });
+  }
+  // Chore Royale's board (same database, same family code), for the red "chores left" badges.
+  function loadBoard() {
+    if (!S.code) return Promise.resolve();
+    return rpc("get_board", { p_code: S.code, p_since: today() }).then(function (b) { S.board = b; render(); }).catch(function () {});
   }
   function loadCal() {
     if (!S.code) return Promise.resolve();
@@ -87,7 +98,7 @@
       headers: { apikey: CFG.key, "Content-Type": "application/json" },
       body: JSON.stringify({ code: S.code })
     }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (c) { S.cal = c; S.calErr = ""; render(); })
+      .then(function (c) { S.cal = c; S.calErr = ""; S.calAt = Date.now(); render(); })
       .catch(function () { S.calErr = "Calendars not reachable right now."; render(); });
   }
   function loadPhotos() {
@@ -105,8 +116,8 @@
       "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code" +
       "&temperature_unit=fahrenheit&timezone=America%2FNew_York&forecast_days=2";
     return fetch(u).then(function (r) { return r.json(); })
-      .then(function (w) { S.wx = w; S.wxErr = ""; render(); })
-      .catch(function () { S.wxErr = "Weather not reachable right now."; render(); });
+      .then(function (w) { S.wx = w; S.wxErr = ""; S.wxAt = Date.now(); render(); })
+      .catch(function () { S.wxErr = "Weather not reachable right now."; if (Date.now() - S.wxAt > 2 * 3600000) S.wx = null; render(); });
   }
   // Short and plain, for reading across the room: "Cloudy. Rain after 3." / "Sunny. No rain."
   var WXS = { 0: "Sunny", 1: "Sunny", 2: "Partly cloudy", 3: "Cloudy", 45: "Foggy", 48: "Foggy" };
@@ -140,7 +151,30 @@
     rpc("jarvis_item_add", { p_code: S.code, p_list: list, p_title: v }).then(loadData, loadData);
   }
   function toggleItem(it) { it.done = !it.done; render(); rpc("jarvis_item_set", { p_code: S.code, p_id: it.id, p_done: it.done }).then(loadData, loadData); }
-  function removeItem(it) { S.data.items = S.data.items.filter(function (x) { return x !== it; }); render(); rpc("jarvis_item_remove", { p_code: S.code, p_id: it.id }).then(loadData, loadData); }
+  // ---------- undo ----------
+  // A removal only reaches the database once its Undo has been on screen for 10 seconds.
+  function showUndo(text, back, commit) {
+    commitUndo();
+    var u = S.undo = { back: back, commit: commit };
+    u.timer = setTimeout(function () { if (S.undo === u) commitUndo(); }, 10000);
+    var bar = document.getElementById("undo");
+    bar.innerHTML = "";
+    bar.appendChild(h("span", { text: text }));
+    bar.appendChild(h("button", { text: "Undo", onclick: function () { clearTimeout(u.timer); S.undo = null; bar.hidden = true; back(); } }));
+    bar.hidden = false;
+  }
+  function commitUndo() {
+    var u = S.undo; if (!u) return;
+    clearTimeout(u.timer); S.undo = null; document.getElementById("undo").hidden = true;
+    if (u.commit) u.commit();
+  }
+  function removeWithUndo(x, name, fn) {
+    S.hidden[x.id] = true; dropHidden(S.data); render();
+    var done = function () { delete S.hidden[x.id]; return loadData(); };
+    showUndo("Removed \u201c" + name + "\u201d", done, function () { rpc(fn, { p_code: S.code, p_id: x.id }).then(done, done); });
+  }
+  function removeItem(it) { removeWithUndo(it, it.title, "jarvis_item_remove"); }
+  function finishItem(it) { toggleItem(it); showUndo("Done: " + it.title, function () { toggleItem(it); }); }
   function addCountdown(tIn, dIn) {
     var t = tIn.value.trim(), d = dIn.value; if (!t || !d) return;
     tIn.value = ""; dIn.value = "";
@@ -151,15 +185,35 @@
     var day = d.date.value || null, wds = d.wds.slice().sort();
     if (!day && !wds.length) { d.msg.textContent = "Pick days of the week or a date."; return; }
     var args = { p_code: S.code, p_kind: kind, p_kid: d.kid.value, p_title: title, p_day: day, p_weekdays: day ? null : wds, p_at: d.at ? d.at.value : "" };
-    S.noteDraft[kind] = { wds: [] };
+    S.noteDraft[kind] = { wds: [] }; d.title.value = ""; d.date.value = ""; if (d.at) d.at.value = "";
     rpc("jarvis_note_add", args).then(loadData, loadData);
   }
-  function removeNote(n) { S.data.notes = S.data.notes.filter(function (x) { return x !== n; }); render(); rpc("jarvis_note_remove", { p_code: S.code, p_id: n.id }).then(loadData, loadData); }
-  function removeCountdown(c) { rpc("jarvis_countdown_remove", { p_code: S.code, p_id: c.id }).then(loadData, loadData); }
+  function removeNote(n) { removeWithUndo(n, n.title, "jarvis_note_remove"); }
+  function removeCountdown(c) { removeWithUndo(c, c.title, "jarvis_countdown_remove"); }
 
   // ---------- calendar helpers ----------
   function feed(name) { return (S.cal && S.cal[name]) || { status: "loading", events: [] }; }
-  function eventsOn(name, day) { return feed(name).events.filter(function (e) { return e.date === day; }); }
+  // Events added through Claude, Alexa or by hand count as family events, so they show everywhere a calendar event does.
+  function addedEvents(day) {
+    var kids = (S.data && S.data.kids) || [];
+    return ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "event" && n.day && day >= n.day && day <= (n.end_day || n.day); }).map(function (n) {
+      var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];
+      return { date: day, start: n.at, end: null, allDay: !n.at, title: (k && n.title.indexOf(k.name) < 0 ? k.name + ": " : "") + n.title, location: "", note: n };
+    });
+  }
+  function byTime(a, b) { return (a.allDay ? "00:00" : a.start).localeCompare(b.allDay ? "00:00" : b.start); }
+  function eventsOn(name, day) {
+    var list = feed(name).events.filter(function (e) { return e.date === day; });
+    return name === "family" ? list.concat(addedEvents(day)).sort(byTime) : list;
+  }
+  // One parent's day: their own calendar plus everything shared.
+  function personEvents(name, day) {
+    var seen = {};
+    return eventsOn(name, day).concat(eventsOn("family", day)).filter(function (e) {
+      if (SPECIAL.test(e.title) && e.allDay || PICKUP.test(e.title)) return false;
+      var key = e.title.toLowerCase() + (e.start || ""); if (seen[key]) return false; return (seen[key] = 1);
+    }).sort(byTime);
+  }
   // Special days (PJ day, spirit day, church dress-up): an all-day event on the family or kids calendar
   // titled "Special: ...", "Dress: ..." or "Spirit: ...". Nothing shows when there isn't one.
   var SPECIAL = /^(special|dress|spirit)( day)?\s*:\s*/i;
@@ -195,7 +249,7 @@
   var PICKUP = /^pick\s*-?\s*up\b/i;
   function kidEvents(day, kid) {
     var re = new RegExp("\\b" + kid.name + "\\b", "i");
-    return calFor(day, function (e) { return re.test(e.title) && !PICKUP.test(e.title); });
+    return calFor(day, function (e) { return !e.note && re.test(e.title) && !PICKUP.test(e.title); });
   }
   function pickups(day) { return calFor(day, function (e) { return PICKUP.test(e.title); }); }
   function evText(e, kid) {
@@ -205,35 +259,69 @@
   }
   function afterLines(day, kid) {
     var id = kid ? kid.id : null;
-    return notesFor("after", day, id).concat(kid ? notesFor("event", day, id) : []).map(noteText)
+    return notesFor("after", day, id).filter(function (n) { return !pickupWho(n.title); }).concat(kid ? notesFor("event", day, id) : []).map(noteText)
       .concat(kid ? kidEvents(day, kid).map(function (e) { return evText(e, kid); }) : pickups(day).filter(function (e) {
         // a pickup naming a kid shows as that kid's pickup time instead
         return !((S.data && S.data.kids) || []).some(function (k) { return new RegExp("\\b" + k.name + "\\b", "i").test(e.title); });
       }).map(function (e) { return evText(e); }));
   }
-  // Pickup time for one kid: a "Pickup <kid>" calendar event, an after-school club, or the kid's usual time.
+  // Who is picking up: "Pickup: Sarah", "Pickup Lily with Sarah", "Pickup Zelda (Sarah)".
+  function pickupWho(title) {
+    if (!PICKUP.test(title)) return "";
+    var t = title.replace(PICKUP, "");
+    ((S.data && S.data.kids) || []).forEach(function (k) { t = t.replace(new RegExp("\\b" + k.name + "\\b(\u2019s|'s)?", "ig"), ""); });
+    t = t.replace(/[():,&-]/g, " ").replace(/^\s*((and|by|with|from|at)\s+)*/i, "").replace(/\s+/g, " ").trim();
+    return /^\d|\b(club|early|late|school|time|today)\b/i.test(t) ? "" : t;
+  }
+  // Pickup for one kid. Time: a "Pickup <kid>" event, a half day, an after-school club, or the kid's usual time.
   function pickupFor(day, kid) {
     if (!schoolDay(day)) return null;
-    var re = new RegExp("\\b" + kid.name + "\\b", "i");
-    var ev = pickups(day).filter(function (e) { return re.test(e.title); })[0];
-    if (ev) return { at: ev.start, why: /club/i.test(ev.title) ? "club" : "" };
-    var n = notesFor("after", day, kid.id).filter(function (x) { return x.at && /club|pick\s*-?\s*up/i.test(x.title); })[0];
-    if (n) return { at: n.at, why: /club/i.test(n.title) ? "club" : "" };
+    var re = new RegExp("\\b" + kid.name + "\\b", "i"), half = (schoolInfo(day) || {}).kind === "half";
+    var kidsRe = new RegExp("\\b(" + ((S.data && S.data.kids) || []).map(function (k) { return k.name; }).join("|") + ")\\b", "i");
+    var evs = pickups(day).filter(function (e) { return re.test(e.title); });
+    var notes = notesFor("after", day, kid.id).concat(notesFor("after", day, null));
+    var who = evs.concat(notes, pickups(day).filter(function (e) { return !kidsRe.test(e.title); })).map(function (x) { return pickupWho(x.title); }).filter(Boolean)[0] || "";
+    if (evs[0]) return { at: evs[0].start, why: /club/i.test(evs[0].title) ? "club" : "", who: who };
+    // On a half day the weekly club is off, so only something set for that exact date counts.
+    var n = notes.filter(function (x) { return x.at && (!half || x.day) && (PICKUP.test(x.title) || (x.kid_id && /club/i.test(x.title))); })[0];
+    if (n) return { at: n.at, why: /club/i.test(n.title) ? "club" : "", who: who };
+    if (half) return kid.half_pickup ? { at: kid.half_pickup, why: "half day", who: who } : null;
     var club = kidEvents(day, kid).filter(function (e) { return /club/i.test(e.title); })[0];
-    if (club) return { at: club.end || club.start, why: "club" };
-    return kid.pickup ? { at: kid.pickup, why: "" } : null;
+    if (club) return { at: club.end || club.start, why: "club", who: who };
+    return kid.pickup ? { at: kid.pickup, why: "", who: who } : null;
   }
-  function pickupText(p) { return p ? "Pickup " + hm12(p.at).replace(" PM", "").replace(" AM", "") + (p.why ? " (" + p.why + ")" : "") : ""; }
+  function pickupText(p) { return p ? "Pickup " + hm12(p.at).replace(" PM", "").replace(" AM", "") + (p.who ? " with " + p.who : "") + (p.why ? " (" + p.why + ")" : "") : ""; }
   // Whose event is it: a kid named in the title, else the calendar it came from.
   function whoOf(e, feedName) {
     var kids = (S.data && S.data.kids) || [];
     var k = kids.filter(function (x) { return new RegExp("\\b" + x.name + "\\b", "i").test(e.title); })[0];
     if (k) return { name: k.name, color: KID_COLOR[k.name] };
     if (WHO_COLOR[feedName]) return { name: feedName === "adam" ? "Adam" : "Hannah", color: WHO_COLOR[feedName] };
-    return null;
+    return { name: "Everyone", color: "var(--everyone)" };
   }
-  function lunchWord(day, kid) { var b = isBuying(day, kid.id); return h("span", { cls: "lw" + (b ? " buy" : ""), text: b ? "Buying" : "Packing" }); }
+  var LUNCHBOX = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><rect x="2.5" y="8" width="19" height="12.5" rx="2.5"/><path d="M2.5 13.5h19M12 12v3"/></svg>';
+  function lunchWord(day, kid) {
+    var b = isBuying(day, kid.id), el = h("span", { cls: "lw" + (b ? " buy" : "") });
+    if (!b) el.innerHTML = LUNCHBOX;
+    el.appendChild(document.createTextNode(b ? "Buying" : "Packing"));
+    return el;
+  }
+  // Chores a kid still has to do today. Shown from school pickup on (all day when there's no school).
+  function choresLeft(kidId) {
+    var b = S.board; if (!b || (schoolDay(today()) && nowHM() < ((schoolInfo(today()) || {}).kind === "half" ? "11:00" : "14:00"))) return 0;
+    return b.chores.filter(function (c) {
+      return (c.kid === "all" || c.kid === kidId) && !b.comps.some(function (x) { return x.day === today() && x.kid_id === kidId && x.chore_id === c.id && x.status !== "redo"; });
+    }).length;
+  }
+  function countBadge(n, what) { return n ? h("span", { cls: "count", "aria-label": n + " " + what, text: String(n) }) : null; }
+  function openKid(k) { S.tab = "kid:" + k.id; render(); window.scrollTo(0, 0); }
+  // A kid's picture: tap it for their page. The red badge counts chores left today.
+  function kidPic(k) {
+    return h("button", { cls: "kpic", "aria-label": "Open " + k.name + "'s page", onclick: function () { openKid(k); } }, [h("img", { src: KID_IMG[k.name] || "", alt: "" }), countBadge(choresLeft(k.id), "chores left")]);
+  }
+  function isNew(n) { return !!n.source && Date.now() - Date.parse(n.created_at) < 864e5; }
   function noteText(n) { return n.title + (n.at ? " " + hm12(n.at).replace(":00", "") : ""); }
+  function inEvening() { var w = CFG.eveningWindow || ["19:00", "22:00"], now = nowHM(); return now >= w[0] && now < w[1]; }
   function inMorning() {
     var w = CFG.morningWindow || ["05:30", "08:00"], now = nowHM();
     return schoolDay(today()) && now >= w[0] && now < w[1];
@@ -264,27 +352,42 @@
     ]));
   }
 
-  // The next thing on Adam's and Hannah's calendars today.
-  function nextUpCard() {
-    var t = today(), now = nowHM(), body = [];
-    [["hannah", "Hannah"], ["adam", "Adam"]].forEach(function (p) {
-      var next = eventsOn(p[0], t).filter(function (e) { return !e.allDay && (e.end || e.start) > now; })[0];
-      body.push(h("div", { cls: "ev" }, [
-        h("div", { cls: "t", style: "color:" + WHO_COLOR[p[0]], text: p[1] }),
-        h("div", { cls: "w" }, next ? [h("div", { text: next.title }), h("div", { cls: "loc", text: (next.start <= now ? "Now, until " + hm12(next.end) : hm12(next.start)) + (next.location ? ", " + next.location : "") })]
-          : [h("div", { cls: "dim", text: feedNote(p[0]) || "Nothing else today" })])
-      ]));
+  // The top of the family to-do list (the shared Reminders list). Tap the box when it's done.
+  function todoCard() {
+    var items = ((S.data && S.data.items) || []).filter(function (x) { return x.list === "todo" && !x.done; });
+    if (!items.length) return null;
+    var body = items.slice(0, 3).map(function (it) {
+      return h("div", { cls: "item" }, [h("button", { cls: "chk", "aria-label": "Mark done: " + it.title, onclick: function () { finishItem(it); } }), h("div", { cls: "tt", style: "flex:1", text: it.title })]);
     });
-    return card("Next up", body);
+    if (items.length > 3) body.push(h("div", { cls: "more", "data-n": String(items.length - 3), text: "+" + (items.length - 3) + " more under Plan" }));
+    return card("To-dos", body, "todo");
   }
+  // Get Ready reminders for either parent, when the event is two days away or less.
+  function readyCard() {
+    var list = [];
+    ["hannah", "adam"].forEach(function (p) { prepFor(p).forEach(function (x) { if (x.n <= 2 && list.length < 3) list.push({ p: p, x: x }); }); });
+    if (!list.length) return null;
+    return card("Get ready", list.map(function (o) { return prepRow(o.x, o.p); }), "ready");
+  }
+  // What Claude or Alexa added in the last day, so it's easy to see that it worked.
+  function justAddedCard() {
+    var list = ((S.data && S.data.notes) || []).filter(isNew).sort(function (a, b) { return b.created_at.localeCompare(a.created_at); });
+    if (!list.length) return null;
+    var body = list.slice(0, 3).map(function (n) {
+      return h("div", { cls: "prep" }, [h("div", { cls: "tt" }, [newTag(), n.title]), h("div", { cls: "dim", text: noteWhen(n) + ". " + n.source })]);
+    });
+    if (list.length > 3) body.push(h("div", { cls: "more", "data-n": String(list.length - 3), text: "+" + (list.length - 3) + " more under Plan" }));
+    return card("Just added", body, "added");
+  }
+  function newTag() { return h("span", { cls: "newtag", text: "New" }); }
 
   function countdownCard() {
     var list = (S.data && S.data.countdowns) || [], t = today();
     var body = list.length ? list.slice(0, 5).map(function (c) {
       var n = Math.round((Date.parse(c.day) - Date.parse(t)) / 864e5);
       return h("div", { cls: "cd" }, [h("div", { cls: "cd-n", text: String(n) }), h("div", null, [h("div", { cls: "cd-t", text: c.title }), h("div", { cls: "cd-d", text: n === 0 ? "Today" : n === 1 ? "day to go" : "days to go" })])]);
-    }) : [h("div", { cls: "empty", text: "No countdowns yet. Add one under Lists." })];
-    return card("Countdowns", body);
+    }) : [h("div", { cls: "empty", text: "No countdowns yet. Add one under Plan, Add by hand." })];
+    return card("Countdowns", body, "counts");
   }
 
   function eventRow(e, day) {
@@ -320,7 +423,7 @@
       kids.forEach(function (k) { notesFor("forget", tm, k.id).forEach(function (n) { fg.push(k.name + ": " + noteText(n)); }); });
       if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     }
-    eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)); }).forEach(function (e) { body.push(eventRow(e, tm)); });
+    eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { body.push(whoRow(e, tm, "family")); });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
     return card("Tomorrow, " + DAYS[dow(tm)], body);
   }
@@ -377,11 +480,18 @@
     var v = S.data && S.data.verse;
     if (!v || !v.text) return null;
     if (compact) return h("section", { cls: "card verse-c" }, [h("span", { cls: "vtext", text: v.text + " " }), h("span", { cls: "vref", text: v.ref })]);
-    return card("Verse of the day", [h("div", { cls: "vtext", text: v.text }), h("div", { cls: "vref", text: v.ref + (v.version ? " (" + v.version + ")" : "") })]);
+    return card("Verse of the day", [h("div", { cls: "vtext", text: v.text }), h("div", { cls: "vref", text: v.ref + (v.version ? " (" + v.version + ")" : "") })], "verse");
   }
 
   // Weekends and days off: plans instead of lunch, and a look at the week ahead.
-  function plansCard(title, days, skip) {
+  function whoRow(e, day, feedName) {
+    var row = eventRow(e, day), p = whoOf(e, feedName);
+    row.classList.add("who"); row.style.setProperty("--who", p.color);
+    row.querySelector(".w").appendChild(h("div", { cls: "pn", style: "color:" + p.color, text: p.name }));
+    return row;
+  }
+  // opts.next: mark whatever is on now, or the next thing up.
+  function plansCard(title, days, skip, opts) {
     var body = [];
     days.forEach(function (d) {
       var evs = [], seen = {};
@@ -394,20 +504,16 @@
           evs.push({ e: e, who: f });
         });
       });
-      ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "event"; }).forEach(function (n) {
-        if (!notesFor("event", d, n.kid_id).some(function (x) { return x === n; })) return;
-        var k = ((S.data && S.data.kids) || []).filter(function (x) { return x.id === n.kid_id; })[0];
-        var e = { date: d, start: n.at, end: null, allDay: !n.at, title: (k ? k.name + ": " : "") + n.title, location: "" };
-        if (skip && skip(e)) return;
-        evs.push({ e: e, who: "family", person: k ? { name: k.name, color: KID_COLOR[k.name] } : null });
-      });
-      evs.sort(function (a, b) { return (a.e.allDay ? "00:00" : a.e.start).localeCompare(b.e.allDay ? "00:00" : b.e.start); });
+      evs.sort(function (a, b) { return byTime(a.e, b.e); });
       if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
-      if (!evs.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
+      if (!evs.length) body.push(h("div", { cls: "empty", text: S.cal ? "Nothing planned." : S.calErr || "Loading..." }));
+      var marked = false;
       evs.forEach(function (x) {
-        var row = eventRow(x.e, d), p = x.person !== undefined ? x.person : whoOf(x.e, x.who);
-        row.classList.add("who");
-        if (p) { row.style.setProperty("--who", p.color); row.querySelector(".w").appendChild(h("div", { cls: "pn", style: "color:" + p.color, text: p.name })); }
+        var row = whoRow(x.e, d, x.who), onNow = row.classList.contains("now");
+        if (opts && opts.next && d === today() && !x.e.allDay && !row.classList.contains("past") && (onNow || !marked)) {
+          if (!onNow) marked = true;
+          row.classList.add("next"); row.querySelector(".t").appendChild(h("div", { cls: "nx", text: onNow ? "Now" : "Next" }));
+        }
         body.push(row);
       });
     });
@@ -428,8 +534,8 @@
         var hair = kids.filter(function (k) { return hairUp(k, d); }).map(function (k) { return k.name; });
         if (hair.length) bits.push("Hair up: " + hair.join(", "));
       }
-      var fam = eventsOn("family", d).length;
-      if (fam) bits.push(fam + (fam === 1 ? " family event" : " family events"));
+      dressDay(d).forEach(function (x) { bits.push(x); });
+      eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
       body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
     }
     return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })]);
@@ -437,51 +543,52 @@
 
   // A family photo from the shared album, changing every minute (also keeps OLED pixels moving).
   function photoCard() {
-    if (!S.photos.length) return null;
+    if (!S.photos.length || window.innerWidth <= 860) return null; // phones skip the photo
     var p = S.photos[Math.floor(Date.now() / 60000) % S.photos.length];
     // The whole photo, never cropped; a dim, blurred copy fills the leftover edges.
     var src = p.u + "=w1000-h800";
-    return h("section", { cls: "card photo" }, [h("div", { cls: "pbg", style: "background-image:url('" + src + "')" }), h("img", { src: src, alt: "" })]);
+    return h("section", { cls: "card photo", "data-ratio": String(p.h && p.w ? p.h / p.w : 0.75) }, [h("div", { cls: "pbg", style: "background-image:url('" + src + "')" }), h("img", { src: src, alt: "" })]);
   }
   function viewWeekend() {
     var t = today(), days = [t];
     if (dow(t) === 6) days.push(addDays(t, 1));
     return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch fillcol" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days), photoCard()]),
-      h("div", { cls: "col c-plans" }, [weekAheadCard()])
+      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true }), photoCard()]),
+      h("div", { cls: "col c-plans" }, [weekAheadCard(), justAddedCard()])
     ])]));
   }
 
   // ---------- morning mode (school days, 5:30 to 8:00): one glance, no tapping ----------
-  function kidMorningRow(k, t) {
+  function kidMorningRow(k, t, opts) {
     var badges = [];
     if (hairUp(k, t)) badges.push(h("span", { cls: "badge hair", text: "Hair up" }));
     var fg = notesFor("forget", t, k.id).map(noteText), pu = pickupFor(t, k);
     var lines = [];
     if (fg.length) lines.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") }));
     if (pu) lines.push(h("div", { cls: "af", text: pickupText(pu) }));
+    if (opts && opts.acts) kidActs(t, k).forEach(function (x) { lines.push(h("div", { cls: "ka", text: x })); });
     return h("div", { cls: "kid kidm" }, [
-      h("img", { src: KID_IMG[k.name] || "", alt: "" }),
+      kidPic(k),
       h("div", { style: "flex:1;min-width:0" }, [h("div", { cls: "nm", style: "color:" + (KID_COLOR[k.name] || "var(--ink)") }, [k.name].concat(badges))].concat(lines)),
       lunchWord(t, k)
     ]);
   }
-  function morningKidsCard() {
-    var t = today(), kids = (S.data && S.data.kids) || [], dress = dressDay(t), body = [];
+  function morningKidsCard(day, title, opts) {
+    var t = day || today(), kids = (S.data && S.data.kids) || [], dress = dressDay(t), body = [];
     var info = schoolInfo(t);
     if (info && info.kind === "half") body.push(h("div", { cls: "banner", text: info.label }));
     if (dress.length) body.push(h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }));
     var fgAll = notesFor("forget", t, null).map(noteText), afAll = afterLines(t, null);
     if (fgAll.length) body.push(h("div", { cls: "fg big", text: "Don't forget: " + fgAll.join(", ") }));
     if (afAll.length) body.push(h("div", { cls: "af big", text: afAll.join(", ") }));
-    kids.forEach(function (k) { body.push(kidMorningRow(k, t)); });
-    return card("This morning", body, "mkids");
+    kids.forEach(function (k) { body.push(kidMorningRow(k, t, opts)); });
+    return card(title || "This morning", body, "mkids");
   }
-  function dropoffText() {
+  function dropoffText(day) {
     var w = S.wx; if (!w || !w.hourly) return null;
     var steps = CFG.morning || [], leave = (steps.filter(function (x) { return x.leave; })[0] || { at: "07:20" }).at;
-    var H = +leave.slice(0, 2), want = today() + "T" + (H < 10 ? "0" : "") + H + ":00", i = w.hourly.time.indexOf(want);
+    var H = +leave.slice(0, 2), want = (day || today()) + "T" + (H < 10 ? "0" : "") + H + ":00", i = w.hourly.time.indexOf(want);
     if (i < 0) return null;
     var temp = Math.round(w.hourly.temperature_2m[i]), rain = Math.max(w.hourly.precipitation_probability[i] || 0, w.hourly.precipitation_probability[i + 1] || 0);
     return "Drop-off " + temp + "\u00b0. " + (temp < 45 ? "Heavy coats." : temp < 60 ? "Grab a jacket." : "No jacket.") + (rain >= 40 ? " Umbrella." : "");
@@ -501,30 +608,55 @@
     if (verse) verse.classList.add("verse-wide");
     return h("div", { cls: "stack" }, top.concat([grid, verse]).filter(Boolean));
   }
+  // Evening mode (7 to 10 PM): everything needed to get ready for tomorrow.
+  function viewEvening() {
+    var t = today(), tm = addDays(t, 1), school = schoolDay(tm), info = schoolInfo(tm), out = [];
+    if (isoDow(tm) === CFG.trashDay) out.push(["warn", "Trash goes out tonight."]);
+    if (info) out.push([info.kind === "half" ? "warn" : "info", (info.kind === "off" ? "No school: " : "") + info.label + "."]);
+    var band = h("section", { cls: "timer eve" }, [
+      h("div", null, [h("div", { cls: "tbig", text: "Tomorrow, " + DAYS[dow(tm)] }), school && dropoffText(tm) ? h("div", { cls: "evwx", text: dropoffText(tm) }) : null]),
+      out.length ? h("div", { cls: "alerts in-timer" }, out.map(function (a) { return h("div", { cls: "alert " + a[0], text: a[1] }); })) : null
+    ]);
+    var tonight = plansCard("Still tonight", [t], function (e) { return e.allDay || PICKUP.test(e.title) || (e.end || e.start) <= nowHM(); }, { next: true });
+    if (!tonight.querySelector(".ev")) tonight = null;
+    var sched = plansCard("Tomorrow's schedule", [tm], function (e) { return PICKUP.test(e.title); });
+    sched.classList.add("sched"); if (tonight) tonight.classList.add("tonight");
+    var left = school ? morningKidsCard(tm, "Get the kids ready", { acts: true }) : null, dress = dressDay(tm);
+    var special = !school && dress.length ? h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }) : null;
+    var grid = school ? h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [left, readyCard(), justAddedCard()]), h("div", { cls: "col" }, [tonight, sched, todoCard()])])
+      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, readyCard()]), h("div", { cls: "col" }, [todoCard(), justAddedCard(), photoCard()])]);
+    return h("div", { cls: "stack" }, [band, grid]);
+  }
+  // What a kid has on besides pickup and club.
+  function kidActs(day, k) {
+    return notesFor("after", day, k.id).filter(function (n) { return !/club/i.test(n.title) && !PICKUP.test(n.title); }).map(noteText)
+      .concat(notesFor("event", day, k.id).map(noteText))
+      .concat(kidEvents(day, k).filter(function (e) { return !/club/i.test(e.title); }).map(function (e) { return evText(e, k); }));
+  }
   function afterSchoolCard(day) {
     var kids = (S.data && S.data.kids) || [], body = [];
     afterLines(day, null).forEach(function (x) { body.push(h("div", { cls: "af big", text: x })); });
     kids.forEach(function (k) {
       var pu = pickupFor(day, k);
-      var act = notesFor("after", day, k.id).filter(function (n) { return !/club|pick\s*-?\s*up/i.test(n.title); }).map(noteText)
-        .concat(notesFor("event", day, k.id).map(noteText))
-        .concat(kidEvents(day, k).filter(function (e) { return !/club/i.test(e.title); }).map(function (e) { return evText(e, k); }));
+      var act = kidActs(day, k);
       if (!pu && !act.length) return;
-      body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }),
-        h("div", { cls: "w" }, [pu ? h("div", { text: pickupText(pu) }) : null, act.length ? h("div", { cls: "loc", text: act.join(", ") }) : null])]));
+      body.push(h("div", { cls: "ev kidrow" }, [kidPic(k),
+        h("div", { cls: "w" }, [h("div", { cls: "kn", style: "color:" + (KID_COLOR[k.name] || "var(--ink)"), text: k.name }), pu ? h("div", { text: pickupText(pu) }) : null, act.length ? h("div", { cls: "loc", text: act.join(", ") }) : null])]));
     });
     return body.length ? card("After school", body) : null;
   }
 
   function viewToday() {
+    if (!S.data) return h("div", { cls: "offline" }, [h("div", { cls: "tbig", text: S.dataErr ? "Can't reach Jarvis" : "Loading..." }), S.dataErr ? h("p", { text: "Check the Wi-Fi. This page keeps trying on its own." }) : null]);
+    if (inEvening()) return viewEvening();
     if (!schoolDay(today())) return viewWeekend();
     if (inMorning() || /[?&]morning\b/.test(location.search)) return viewMorning();
     var top = [morningTimer(), alerts()].filter(Boolean);
     // After drop-off: lunches are packed and kids are dressed, so the middle is the rest of today's schedule.
     var grid = h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [nextUpCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch fillcol" }, [plansCard("Rest of today", [today()], function (e) { return (!e.allDay && PICKUP.test(e.title)) || (!e.allDay && e.end && e.end <= nowHM()); }), photoCard()]),
-      h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), tomorrowCard()])
+      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return PICKUP.test(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), photoCard()]),
+      h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), tomorrowCard(), justAddedCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
   }
@@ -537,6 +669,7 @@
       for (var i = 0; i <= r.days_before; i++) {
         var d = addDays(t, i);
         eventsOn(name, d).concat(eventsOn("family", d)).forEach(function (e) {
+          if (d === t && !e.allDay && (e.end || e.start) <= nowHM()) return; // already over
           if (re.test(e.title) && !out.some(function (x) { return x.e.title === e.title && x.d === d; })) out.push({ e: e, d: d, r: r, n: i });
         });
       }
@@ -546,15 +679,17 @@
   function prepCard(name) {
     var list = prepFor(name);
     if (!list.length) return null;
-    return card("Get ready", list.map(function (x) {
-      return h("div", { cls: "prep" }, [h("div", { cls: "pt", text: x.r.note }),
-        h("div", { cls: "dim", text: x.e.title + ", " + (x.n === 0 ? "today" : x.n === 1 ? "tomorrow" : DAYS[dow(x.d)]) + (x.e.allDay ? "" : " " + hm12(x.e.start)) })]);
-    }));
+    return card("Get ready", list.map(function (x) { return prepRow(x); }));
+  }
+  function prepRow(x, person) {
+    return h("div", { cls: "prep" }, [h("div", { cls: "pt", text: x.r.note }), h("div", { cls: "dim" }, [
+      person ? h("span", { style: "color:" + WHO_COLOR[person], text: person === "adam" ? "Adam. " : "Hannah. " }) : null,
+      x.e.title + ", " + (x.n === 0 ? "today" : x.n === 1 ? "tomorrow" : DAYS[dow(x.d)]) + (x.e.allDay ? "" : " " + hm12(x.e.start))])]);
   }
   function weekCard(name) {
     var t = today(), body = [];
     for (var i = 1; i <= 7; i++) {
-      var d = addDays(t, i), evs = eventsOn(name, d).filter(function (e) { return !e.allDay; }), all = eventsOn(name, d).filter(function (e) { return e.allDay; });
+      var d = addDays(t, i), evs = personEvents(name, d).filter(function (e) { return !e.allDay; }), all = personEvents(name, d).filter(function (e) { return e.allDay; });
       var bits = all.map(function (e) { return e.title; }).concat(evs.slice(0, 3).map(function (e) { return e.title + " " + hm12(e.start).replace(":00", ""); }));
       if (evs.length > 3) bits.push("+" + (evs.length - 3) + " more");
       body.push(h("div", { cls: "ev wk" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: bits.length ? "wk-line" : "wk-line dim", text: bits.length ? bits.join(". ") : "Open" })])]));
@@ -563,14 +698,17 @@
   }
   function viewPerson(name, label) {
     var off = S.dayOffset[name], day = addDays(today(), off);
-    var evs = eventsOn(name, day), note = feedNote(name);
+    var evs = personEvents(name, day), note = feedNote(name);
     var nav = h("div", { cls: "daynav" }, [
       h("button", { text: "\u2039", disabled: off <= 0, "aria-label": "Previous day", onclick: function () { S.dayOffset[name] = Math.max(0, off - 1); render(); } }),
       h("div", { cls: "lbl", text: dayLabel(day) }),
       h("button", { text: "\u203a", disabled: off >= 7, "aria-label": "Next day", onclick: function () { S.dayOffset[name] = Math.min(7, off + 1); render(); } })
     ]);
     var body = [nav];
-    if (evs.length) body = body.concat(evs.map(function (e) { var r = eventRow(e, day); r.classList.add("who"); r.style.setProperty("--who", WHO_COLOR[name]); return r; }));
+    if (evs.length) body = body.concat(evs.map(function (e) {
+      if (e.note || eventsOn(name, day).indexOf(e) < 0) return whoRow(e, day, "family");
+      var r = eventRow(e, day); r.classList.add("who"); r.style.setProperty("--who", WHO_COLOR[name]); return r;
+    }));
     else body.push(h("div", { cls: "empty", text: note || "Nothing on the calendar." }));
     return h("div", { cls: "grid2" }, [
       card(label + "'s schedule", body),
@@ -578,6 +716,45 @@
     ]);
   }
 
+
+  // One kid's page: today, tomorrow and the days after, in big type. Opened by tapping their picture.
+  function viewKid(id) {
+    var k = ((S.data && S.data.kids) || []).filter(function (x) { return x.id === id; })[0];
+    if (!k) { S.tab = "today"; return viewToday(); }
+    var t = today(), left = choresLeft(k.id);
+    var dayCard = function (d, title) {
+      var body = [], pu = pickupFor(d, k), info = schoolInfo(d);
+      if (info) body.push(h("div", { cls: "banner", text: (info.kind === "off" ? "No school: " : "") + info.label }));
+      notesFor("special", d, k.id).concat(notesFor("special", d, null)).forEach(function (n) { body.push(h("div", { cls: "banner", text: n.title })); });
+      var fg = notesFor("forget", d, k.id).concat(notesFor("forget", d, null)).map(noteText);
+      if (hairUp(k, d)) fg.push("Hair up");
+      if (fg.length) body.push(h("div", { cls: "fg big", text: "Don't forget: " + fg.join(", ") }));
+      if (schoolDay(d)) {
+        var menu = menuFor(k, d);
+        body.push(h("div", { cls: "kline" }, [h("div", { style: "flex:1" }, [h("div", { text: "Lunch" }), menu ? h("div", { cls: "dim", text: menu }) : null]), lunchWord(d, k)]));
+      }
+      if (pu) body.push(h("div", { cls: "kline af", text: pickupText(pu) }));
+      kidActs(d, k).forEach(function (x) { body.push(h("div", { cls: "kline", text: x })); });
+      eventsOn("family", d).filter(function (e) { return whoOf(e, "family").name === "Everyone" && !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); })
+        .forEach(function (e) { body.push(h("div", { cls: "kline", text: e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", "")) })); });
+      if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
+      return card(title, body, "kday");
+    };
+    var wk = [];
+    for (var i = 2; i <= 7; i++) {
+      var d = addDays(t, i), bits = notesFor("special", d, k.id).concat(notesFor("special", d, null), notesFor("forget", d, k.id)).map(noteText).concat(kidActs(d, k)), pu = pickupFor(d, k);
+      if (schoolInfo(d)) bits.unshift(schoolInfo(d).label);
+      if (pu && pu.why === "club") bits.push(pickupText(pu));
+      if (bits.length) wk.push(h("div", { cls: "ev wk" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") })])]));
+    }
+    return h("div", { cls: "stack" }, [
+      h("div", { cls: "khead" }, [h("img", { src: KID_IMG[k.name] || "", alt: "" }), h("div", { cls: "kname", style: "color:" + KID_COLOR[k.name], text: k.name }),
+        left ? h("button", { cls: "kbtn", onclick: function () { S.tab = "chores"; render(); } }, [left + (left === 1 ? " chore left" : " chores left")]) : null,
+        h("button", { cls: "kbtn", text: "Back", onclick: function () { S.tab = "today"; render(); } })]),
+      h("div", { cls: "grid2" }, [dayCard(t, "Today"), dayCard(addDays(t, 1), "Tomorrow, " + DAYS[dow(addDays(t, 1))])]),
+      wk.length ? card("Coming up", wk) : null
+    ].filter(Boolean));
+  }
 
   // Lunch planning. Read-only until someone picks whose lunches to change, so a stray tap can't flip anything.
   // Editing turns itself off after 3 minutes.
@@ -610,8 +787,8 @@
         h("td", { cls: "d", text: shortDate(day) }), menuCell
       ].concat(off ? [] : kids.map(function (k) {
         var buy = isBuying(day, k.id);
-        if (ed !== k.id) return h("td", { cls: "lc" }, [lunchWord(day, k)]);
-        return h("td", { cls: "lc" }, [h("button", { cls: "pill" + (buy ? " buy" : ""), text: buy ? "Buying" : "Packing", onclick: function () { S.lunchEditUntil = Date.now() + 180000; setLunch(day, k.id, buy ? "pack" : "buy"); } })]);
+        if (ed !== k.id) return h("td", { cls: "lc", "data-kid": k.name, style: "--kc:" + KID_COLOR[k.name] }, [lunchWord(day, k)]);
+        return h("td", { cls: "lc", "data-kid": k.name, style: "--kc:" + KID_COLOR[k.name] }, [h("button", { cls: "pill" + (buy ? " buy" : ""), text: buy ? "Buying" : "Packing", onclick: function () { S.lunchEditUntil = Date.now() + 180000; setLunch(day, k.id, buy ? "pack" : "buy"); } })]);
       }))));
       prevWeek = wk;
     }
@@ -631,16 +808,16 @@
       var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];
       var when = n.day ? shortDate(n.day) + (n.end_day ? " to " + shortDate(n.end_day) : "") : noteWhen(n);
       return h("div", { cls: "item" }, [
-        h("div", { style: "flex:1" }, [h("div", { cls: "tt" }, [h("span", { cls: "kl", text: KIND_LABEL[n.kind] + ": " }), noteText(n)]),
+        h("div", { style: "flex:1" }, [h("div", { cls: "tt" }, [isNew(n) ? newTag() : null, h("span", { cls: "kl", text: KIND_LABEL[n.kind] + ": " }), noteText(n)]),
           h("div", { cls: "dim" }, [h("span", { style: k ? "color:" + KID_COLOR[k.name] : "", text: who(n.kid_id) }), ". " + when + (n.source ? ". " + n.source : "")])]),
         h("button", { cls: "x", "aria-label": "Remove", text: "\u00d7", onclick: function () { removeNote(n); } })
       ]);
     });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing yet. Ask Claude to add things from a newsletter or bulletin, or use Add by hand." }));
-    return card("Coming up", body);
+    return card("Coming up", body, "coming");
   }
   function setFood(kid, food, likes) { rpc("jarvis_food_set", { p_code: S.code, p_kid: kid, p_food: food, p_likes: likes }).then(loadData, loadData); }
-  function removeFood(f) { S.data.food = S.data.food.filter(function (x) { return x !== f; }); render(); rpc("jarvis_food_remove", { p_code: S.code, p_id: f.id }).then(loadData, loadData); }
+  function removeFood(f) { removeWithUndo(f, f.food, "jarvis_food_remove"); }
   function foodCard() {
     var kids = (S.data && S.data.kids) || [], food = (S.data && S.data.food) || [], body = [];
     kids.forEach(function (k) {
@@ -774,7 +951,13 @@
 
   var choreFrame = null;
   function viewChores() {
-    if (!choreFrame) choreFrame = h("iframe", { cls: "chores-frame", src: CFG.choreUrl, title: "Chore Royale" });
+    if (!choreFrame) {
+      choreFrame = h("iframe", { cls: "chores-frame", src: CFG.choreUrl, title: "Chore Royale" });
+      // Taps inside Chore Royale count as using the tablet, and the badges catch up right away.
+      choreFrame.addEventListener("load", function () {
+        try { choreFrame.contentDocument.addEventListener("pointerdown", function () { touch(); setTimeout(loadBoard, 1500); }, { passive: true, capture: true }); } catch (e) { /* another site: nothing to listen to */ }
+      });
+    }
     return choreFrame;
   }
 
@@ -799,7 +982,9 @@
     nav.innerHTML = "";
     if (!S.code) return;
     TABS.forEach(function (t) {
-      nav.appendChild(h("button", { cls: S.tab === t[0] ? "on" : "", text: t[1], onclick: function () { S.tab = t[0]; location.hash = t[0]; render(); window.scrollTo(0, 0); } }));
+      var on = S.tab === t[0] || (t[0] === "today" && S.tab.slice(0, 4) === "kid:"), left = 0;
+      if (t[0] === "chores") ((S.data && S.data.kids) || []).forEach(function (k) { left += choresLeft(k.id); });
+      nav.appendChild(h("button", { cls: on ? "on" : "", onclick: function () { S.tab = t[0]; location.hash = t[0]; render(); window.scrollTo(0, 0); } }, [t[1], countBadge(left, "chores left")]));
     });
   }
   function renderClock() {
@@ -807,17 +992,30 @@
     document.getElementById("time").textContent = hm12(p.hour + ":" + p.minute);
     document.getElementById("date").textContent = longDate(today());
   }
+  // Say so when what's on screen is more than 30 minutes old.
+  function renderStale() {
+    var el = document.getElementById("stale"), cal = S.calAt && S.cal && S.cal.fetchedAt ? Math.min(S.calAt, Date.parse(S.cal.fetchedAt)) : S.calAt;
+    var at = Math.min(S.dataAt || Infinity, cal || Infinity), old = S.code && S.dataAt && Date.now() - at > 30 * 60000;
+    el.hidden = !old;
+    if (old) { var p = parts(new Date(at)); el.textContent = "Can't refresh right now. Last updated " + hm12(p.hour + ":" + p.minute) + (ymd(new Date(at)) === today() ? "" : ", " + shortDate(ymd(new Date(at)))) + "."; }
+  }
+  var shownKey = "";
   function render() {
-    renderClock(); renderTabs(); renderWx();
+    renderClock(); renderTabs(); renderWx(); renderStale();
     var view = document.getElementById("view");
     var focused = document.activeElement;
     if (focused && focused.tagName === "INPUT" && focused.value && view.contains(focused)) return; // don't wipe what someone is typing
+    // Same page with something half filled in: leave it alone.
+    var key = S.code ? S.tab + "/" + S.sub : "gate";
+    if (key === shownKey && [].some.call(view.querySelectorAll(".add input"), function (i) { return i.value; })) return;
+    shownKey = key;
     var next;
     if (!S.code) next = viewGate();
     else if (S.tab === "plan") next = viewPlan();
     else if (S.tab === "adam") next = viewPerson("adam", "Adam");
     else if (S.tab === "hannah") next = viewPerson("hannah", "Hannah");
     else if (S.tab === "chores") next = viewChores();
+    else if (S.tab.slice(0, 4) === "kid:") next = viewKid(S.tab.slice(4));
     else next = viewToday();
     if (view.firstChild === next) return;
     view.innerHTML = "";
@@ -826,7 +1024,7 @@
     var vw = view.querySelector(".verse-wide .vtext");
     for (var px = 25; vw && px > 19 && document.documentElement.scrollHeight > window.innerHeight; px--) vw.style.fontSize = (px - 1) + "px";
     // A busy day can still push it off: drop the latest schedule rows and say how many are left out.
-    var rows = view.querySelectorAll(".grid-m .ev"), cut = 0, more = null;
+    var rows = vw ? view.querySelectorAll(".grid-m .ev") : [], cut = 0, more = null;
     while (window.innerWidth > 860 && rows.length - cut > 2 && document.documentElement.scrollHeight > window.innerHeight) {
       rows[rows.length - 1 - cut].style.display = "none"; cut++;
       if (!more) { more = h("div", { cls: "more" }); rows[0].parentNode.appendChild(more); }
@@ -837,12 +1035,54 @@
       vw.style.fontSize = (px + 1) + "px";
       if (document.documentElement.scrollHeight > window.innerHeight) { vw.style.fontSize = px + "px"; break; }
     }
+    if (S.code && S.data && S.tab === "today") fitTablet(view);
+  }
+  // Tablet in landscape: no scrolling on Today. Long columns lose rows ("+2 more"). What was just added, the verse
+  // and the countdowns then go wherever they fit, their usual column first. The photo takes the biggest space left,
+  // at the photo's own shape.
+  function trimRows(col, sel, keep, over) {
+    var rows = [].slice.call(col.querySelectorAll(sel));
+    while (over(col) && rows.length > keep) {
+      var row = rows.pop(), box = row.parentNode, more = box.querySelector(".more");
+      if (!more) { more = h("div", { cls: "more", "data-n": "0" }); box.appendChild(more); }
+      var n = +more.getAttribute("data-n") + 1;
+      more.setAttribute("data-n", n); more.textContent = "+" + n + " more";
+      row.remove();
+    }
+  }
+  function fitTablet(view) {
+    if (!window.matchMedia("(min-width: 1100px) and (max-height: 820px)").matches) return;
+    var photo = view.querySelector(".card.photo"), grid = view.querySelector(".grid3, .grid2, .grid-m");
+    if (!grid || view.querySelector(".verse-wide")) return;
+    var room = window.innerHeight - 10 - (grid.getBoundingClientRect().top - document.getElementById("stage").getBoundingClientRect().top);
+    var gap = 12, cols = [].slice.call(grid.children), over = function (c) { return c.offsetHeight > room; };
+    if (photo) photo.remove();
+    // In the evening tomorrow's schedule comes first, so to-dos only take the room it leaves.
+    var floats = (grid.classList.contains("grid-m") ? [".todo", ".added"] : [".added", ".verse", ".counts"]).map(function (q) {
+      var el = grid.querySelector(".card" + q), home = el && el.parentNode;
+      if (el) el.remove();
+      return { el: el, home: home };
+    }).filter(function (f) { return f.el; });
+    cols.forEach(function (c) { trimRows(c, ".todo .item", 1, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
+    floats.forEach(function (f) {
+      var tries = [f.home].concat(cols.filter(function (c) { return c !== f.home; }).sort(function (a, b) { return a.offsetHeight - b.offsetHeight; }));
+      if (tries.some(function (c) { c.appendChild(f.el); if (!over(c)) return true; f.el.remove(); return false; })) return;
+      if (!f.el.matches(".added, .todo")) return;
+      var c = tries.slice().sort(function (a, b) { return a.offsetHeight - b.offsetHeight; })[0];
+      c.appendChild(f.el); trimRows(c, ".added .prep", 1, over); trimRows(c, ".todo .item", 1, over);
+      if (over(c)) f.el.remove();
+    });
+    if (!photo) return;
+    var best = cols.map(function (c) { return { c: c, left: room - c.offsetHeight - (c.children.length ? gap : 0) }; }).sort(function (a, b) { return b.left - a.left; })[0];
+    if (best.left < 170) return;
+    best.c.appendChild(photo);
+    photo.style.height = Math.floor(Math.min(best.left, best.c.clientWidth * +photo.getAttribute("data-ratio"))) + "px";
   }
 
   // ---------- burn-in care ----------
   // 1) The whole page drifts a few pixels every 2 minutes.
   // 2) Every 20 minutes the screen fades to black for a moment, then redraws fresh data.
-  // 3) 10 PM to 6 AM: a dim clock that wanders, nothing else. A tap wakes the full page for 2 minutes.
+  // 3) 10 PM to 6 AM (5:30 on school days, when morning mode starts): a dim clock that wanders, nothing else. A tap wakes the full page for 2 minutes.
   // 4) The page reloads itself every 6 hours to pick up updates.
   var stage = document.getElementById("stage");
   function shift() {
@@ -856,8 +1096,8 @@
   }
   var wakeUntil = 0;
   function nightCheck() {
-    var H = +parts(new Date()).hour;
-    var night = (H >= 22 || H < 6) && Date.now() > wakeUntil && !/[?&]awake\b/.test(location.search);
+    var now = nowHM(), wake = schoolDay(today()) ? (CFG.morningWindow || ["05:30"])[0] : "06:00";
+    var night = (now >= "22:00" || now < wake) && Date.now() > wakeUntil && !/[?&]awake\b/.test(location.search);
     var n = document.getElementById("night");
     n.hidden = !night;
     if (night) {
@@ -869,6 +1109,17 @@
   }
   document.getElementById("night").addEventListener("click", function () { wakeUntil = Date.now() + 120000; nightCheck(); });
 
+  // The kitchen tablet goes back to Today after 3 minutes without a touch.
+  var touched = Date.now();
+  function touch() { touched = Date.now(); }
+  ["pointerdown", "keydown", "input", "scroll"].forEach(function (e) { document.addEventListener(e, touch, { passive: true, capture: true }); });
+  function idleCheck() {
+    if (!S.code || S.tab === "today" || window.innerWidth <= 860 || Date.now() - touched < 180000) return;
+    S.tab = "today"; S.sub = "lunch"; S.lunchEdit = null; S.dayOffset = { adam: 0, hannah: 0 }; location.hash = "today";
+    if (document.activeElement) document.activeElement.blur();
+    render(); window.scrollTo(0, 0);
+  }
+
   function loadVerse() {
     if (!S.code) return;
     var v = S.data && S.data.verse;
@@ -878,7 +1129,7 @@
       .then(function (j) { if (j && j.text && S.data) { S.data.verse = j; render(); } })
       .catch(function () {});
   }
-  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); loadPhotos(); }
+  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); loadPhotos(); loadBoard(); }
 
   // ---------- start ----------
   window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); } });
@@ -886,13 +1137,17 @@
   render();
   refreshAll();
   setInterval(loadData, 30000);
+  setInterval(loadBoard, 60000);
   setInterval(loadCal, 10 * 60000);
   setInterval(loadPhotos, 30 * 60000);
   setInterval(loadWx, 30 * 60000);
-  setInterval(function () { renderClock(); nightCheck(); if (S.tab === "today") render(); }, 30000);
-  setInterval(function () { if (S.tab !== "lists") render(); }, 60000); // keeps past events greying out
+  setInterval(function () { idleCheck(); renderClock(); renderStale(); nightCheck(); if (S.tab === "today") render(); }, 30000);
+  setInterval(render, 60000); // keeps past events greying out
   setInterval(shift, 2 * 60000);
   setInterval(sweep, 20 * 60000);
-  setTimeout(function () { location.reload(); }, 6 * 3600000);
+  // Reload for updates every 6 hours, but only while the connection works (a reload offline would lose the page).
+  var started = Date.now();
+  setInterval(function () { if (Date.now() - started > 6 * 3600000 && Date.now() - S.dataAt < 120000 && Date.now() - touched > 180000) location.reload(); }, 60000);
+  window.addEventListener("pagehide", commitUndo);
   nightCheck();
 })();

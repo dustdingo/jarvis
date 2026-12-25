@@ -6,6 +6,8 @@ window.JARVIS_CONFIG = {
   schools: { menuNote: "Marrington Middle and Howe Hall AIMS" },
   // Morning mode on school days: one glanceable screen from 5:30 to 8:00.
   morningWindow: ["05:30", "08:00"],
+  // Evening mode: getting ready for tomorrow, until the night clock takes over at 10.
+  eveningWindow: ["19:00", "22:00"],
   // School-morning steps (the timer at the top).
   morning: [
     { at: "06:30", label: "Wake up" },
