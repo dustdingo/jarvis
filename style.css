@@ -41,7 +41,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 #tabs { flex: 1; display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; }
 #tabs button { padding: 11px 16px; border-radius: 999px; color: var(--ink-3); font-size: 19px; font-weight: 700; }
 #tabs button.on { color: var(--ink); background: #151a20; }
-#wx { flex: none; display: flex; align-items: center; gap: 14px; text-align: right; border-radius: var(--radius); padding: 10px 16px; border: 2px solid var(--line); background: var(--card); }
+#wx { flex: none; display: flex; align-items: center; gap: 14px; text-align: right; border-radius: var(--radius); padding: 8px 16px; border: 2px solid var(--line); background: var(--card); }
 #wx:empty { display: none; }
 #wx.cold { border-color: #2f6fb0; background: #0a1e33; } #wx.cold .wx-temp { color: #9fd0ff; }
 #wx.warm { border-color: #c77a25; background: #2a1705; } #wx.warm .wx-temp { color: #ffbe73; }
