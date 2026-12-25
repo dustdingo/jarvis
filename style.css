@@ -49,7 +49,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .wx-temp { font-size: 46px; font-weight: 700; line-height: 1; order: 2; }
 .wx-side { order: 1; }
 .wx-sum { font-size: 19px; font-weight: 700; }
-.wx-hilo { font-size: 17px; font-weight: 600; color: var(--ink-2); margin-top: 3px; }
+.wx-hilo { font-size: 20px; font-weight: 800; margin-top: 2px; white-space: pre; }
+.wx-drop { font-size: 17px; font-weight: 700; color: var(--ink-2); margin-top: 2px; }
 
 /* Layout */
 .grid3 { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: var(--gap); align-items: start; }
@@ -182,7 +183,7 @@ table.month tr.wk td { border-top: 2px solid #2a3038; }
   .wx-temp { order: 0; }
   .wx-side { order: 1; }
   .wx-sum { font-size: 18px; }
-  .wx-hilo { font-size: 16px; }
+  .wx-hilo { font-size: 19px; }
   #tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; justify-content: space-around; flex-wrap: nowrap;
           background: #050607; border-top: 1px solid var(--line); padding: 6px 2px calc(6px + env(safe-area-inset-bottom)); gap: 0; }
   #tabs button { padding: 10px 6px; font-size: 16px; }
@@ -339,6 +340,7 @@ td.lc .lw svg { display: none; }
 /* Evening mode */
 .timer.eve { flex-wrap: nowrap; }
 .timer.eve > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 18px; }
+.evwx.hl { color: var(--ink); white-space: pre; }
 .evwx { font-size: 21px; font-weight: 700; color: var(--ink-2); margin-top: 2px; }
 .ka { font-size: 19px; font-weight: 700; color: var(--ink-2); margin-top: 4px; }
 

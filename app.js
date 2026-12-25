@@ -340,17 +340,22 @@
   // ---------- views ----------
   function card(title, body, extra) { return h("section", { cls: "card" + (extra ? " " + extra : "") }, [title ? h("h2", { text: title }) : null].concat(body)); }
 
+  function hiLo(day) {
+    var d = S.wx && S.wx.daily, i = d && d.time ? d.time.indexOf(day) : -1;
+    return i < 0 ? "" : "High " + Math.round(d.temperature_2m_max[i]) + "\u00b0  Low " + Math.round(d.temperature_2m_min[i]) + "\u00b0";
+  }
   function renderWx() {
     var el = document.getElementById("wx");
     el.innerHTML = "";
     if (!S.code) return;
     if (!S.wx) { el.appendChild(h("div", { cls: "wx-sum", text: S.wxErr || "" })); return; }
-    var c = S.wx.current, d = S.wx.daily, hi = d.temperature_2m_max[0];
+    var c = S.wx.current, hi = S.wx.daily.temperature_2m_max[0], drop = S.tab === "today" && inMorning() && dropoffText();
     el.className = hi < 65 ? "cold" : hi < 85 ? "warm" : "hot";
     el.appendChild(h("div", { cls: "wx-temp", text: Math.round(c.temperature_2m) + "\u00b0" }));
     el.appendChild(h("div", { cls: "wx-side" }, [
       h("div", { cls: "wx-sum", text: wxSummary(S.wx) }),
-      h("div", { cls: "wx-hilo", text: (S.tab === "today" && inMorning() && dropoffText()) || ("High " + Math.round(d.temperature_2m_max[0]) + "\u00b0  Low " + Math.round(d.temperature_2m_min[0]) + "\u00b0") })
+      h("div", { cls: "wx-hilo", text: hiLo(today()) }),
+      drop ? h("div", { cls: "wx-drop", text: drop }) : null
     ]));
   }
 
@@ -626,7 +631,7 @@
     if (isoDow(tm) === CFG.trashDay) out.push(["warn", "Trash goes out tonight."]);
     if (info) out.push([info.kind === "half" ? "warn" : "info", (info.kind === "off" ? "No school: " : "") + info.label + "."]);
     var band = h("section", { cls: "timer eve" }, [
-      h("div", null, [h("div", { cls: "tbig", text: "Tomorrow, " + DAYS[dow(tm)] }), school && dropoffText(tm) ? h("div", { cls: "evwx", text: dropoffText(tm) }) : null]),
+      h("div", null, [h("div", { cls: "tbig", text: "Tomorrow, " + DAYS[dow(tm)] }), hiLo(tm) ? h("div", { cls: "evwx hl", text: hiLo(tm) }) : null, school && dropoffText(tm) ? h("div", { cls: "evwx", text: dropoffText(tm) }) : null]),
       out.length ? h("div", { cls: "alerts in-timer" }, out.map(function (a) { return h("div", { cls: "alert " + a[0], text: a[1] }); })) : null
     ]);
     var tonight = plansCard("Still tonight", [t], function (e) { return e.allDay || PICKUP.test(e.title) || (e.end || e.start) <= nowHM(); }, { next: true });
