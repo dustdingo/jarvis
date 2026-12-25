@@ -354,6 +354,7 @@
 
   // The top of the family to-do list (the shared Reminders list). Tap the box when it's done.
   function todoCard() {
+    if (!CFG.showTodos) return null;
     var items = ((S.data && S.data.items) || []).filter(function (x) { return x.list === "todo" && !x.done; });
     if (!items.length) return null;
     var body = items.slice(0, 3).map(function (it) {
@@ -541,6 +542,25 @@
     return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })]);
   }
 
+  // The days after tomorrow that have something different about them: no school, special days, buying lunch, clubs, shared events.
+  function comingDaysCard() {
+    var t = today(), body = [], kids = (S.data && S.data.kids) || [];
+    for (var i = 2; i <= 7; i++) {
+      var d = addDays(t, i), info = schoolInfo(d), bits = [];
+      if (info && dow(d) >= 1 && dow(d) <= 5) bits.push(info.kind === "off" ? "No school, " + info.label.toLowerCase() : info.label);
+      dressDay(d).forEach(function (x) { bits.push(x); });
+      eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
+      kids.forEach(function (k) {
+        var pu = pickupFor(d, k);
+        if (pu && (pu.who || pu.why === "club")) bits.push(k.name + ": " + pickupText(pu).replace("Pickup", "pickup"));
+      });
+      var buyers = kids.filter(function (k) { return schoolDay(d) && isBuying(d, k.id); }).map(function (k) { return k.name; });
+      if (buyers.length) bits.push("Buying lunch: " + buyers.join(", "));
+      if (bits.length) body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
+    }
+    return body.length ? card("Coming up", body, "days") : null;
+  }
+
   // A family photo from the shared album, changing every minute (also keeps OLED pixels moving).
   function photoCard() {
     if (!S.photos.length || window.innerWidth <= 860) return null; // phones skip the photo
@@ -624,7 +644,7 @@
     var left = school ? morningKidsCard(tm, "Get the kids ready", { acts: true }) : null, dress = dressDay(tm);
     var special = !school && dress.length ? h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }) : null;
     var grid = school ? h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [left, readyCard(), justAddedCard()]), h("div", { cls: "col" }, [tonight, sched, todoCard()])])
-      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, readyCard()]), h("div", { cls: "col" }, [todoCard(), justAddedCard(), photoCard()])]);
+      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, readyCard()]), h("div", { cls: "col" }, [todoCard(), comingDaysCard(), justAddedCard(), photoCard()])]);
     return h("div", { cls: "stack" }, [band, grid]);
   }
   // What a kid has on besides pickup and club.
@@ -654,7 +674,7 @@
     var top = [morningTimer(), alerts()].filter(Boolean);
     // After drop-off: lunches are packed and kids are dressed, so the middle is the rest of today's schedule.
     var grid = h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
+      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), comingDaysCard(), countdownCard(), verseCard()]),
       h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return PICKUP.test(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), photoCard()]),
       h("div", { cls: "col c-plans" }, [afterSchoolCard(today()), tomorrowCard(), justAddedCard()])
     ]);
@@ -936,7 +956,7 @@
     return h("div", { cls: "grid2" }, [
       noteCard("forget", "Don't forget", "Things to remember on certain days, like gym clothes or a library book."),
       noteCard("after", "After school", "Pickups, clubs and practices by day."),
-      listCard("todo", "Family to-dos", "Add a to-do"),
+      CFG.showTodos ? listCard("todo", "Family to-dos", "Add a to-do") : null,
       card("Countdowns", cdBody),
       specialsCard()
     ]);
@@ -1063,7 +1083,7 @@
       if (el) el.remove();
       return { el: el, home: home };
     }).filter(function (f) { return f.el; });
-    cols.forEach(function (c) { trimRows(c, ".todo .item", 1, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
+    cols.forEach(function (c) { trimRows(c, ".todo .item", 1, over); trimRows(c, ".days .ev", 2, over); trimRows(c, ".ready .prep", 1, over); trimRows(c, ".ev.who", 1, over); });
     floats.forEach(function (f) {
       var tries = [f.home].concat(cols.filter(function (c) { return c !== f.home; }).sort(function (a, b) { return a.offsetHeight - b.offsetHeight; }));
       if (tries.some(function (c) { c.appendChild(f.el); if (!over(c)) return true; f.el.remove(); return false; })) return;
