@@ -241,7 +241,7 @@
   function personEvents(name, day) {
     var seen = {};
     return eventsOn(name, day).concat(eventsOn("family", day)).filter(function (e) {
-      if (SPECIAL.test(e.title) && e.allDay || PICKUP.test(e.title)) return false;
+      if (SPECIAL.test(e.title) && e.allDay || isPickup(e.title)) return false;
       var key = e.title.toLowerCase() + (e.start || ""); if (seen[key]) return false; return (seen[key] = 1);
     }).sort(byTime);
   }
@@ -278,11 +278,19 @@
     return out.sort(function (a, b) { return a.start.localeCompare(b.start); });
   }
   var PICKUP = /^pick\s*-?\s*up\b/i;
+  // A parent's own errand ("Pick up dry cleaning") is not a school pickup: the title has to name a kid,
+  // say kids or school, or be written as "Pickup", "Pickup: Sarah" or "Pickup with Sarah".
+  function isPickup(title) {
+    if (!PICKUP.test(title)) return false;
+    var rest = title.replace(PICKUP, "").trim();
+    return !rest || /^([:(\-]|(by|with)\b)/i.test(rest) || /\b(kids?|girls|school)\b/i.test(rest) ||
+      ((S.data && S.data.kids) || []).some(function (k) { return new RegExp("\\b" + k.name + "\\b", "i").test(rest); });
+  }
   function kidEvents(day, kid) {
     var re = new RegExp("\\b" + kid.name + "\\b", "i");
-    return calFor(day, function (e) { return !e.note && re.test(e.title) && !PICKUP.test(e.title); });
+    return calFor(day, function (e) { return !e.note && re.test(e.title) && !isPickup(e.title); });
   }
-  function pickups(day) { return calFor(day, function (e) { return PICKUP.test(e.title); }); }
+  function pickups(day) { return calFor(day, function (e) { return isPickup(e.title); }); }
   function evText(e, kid) {
     var t = e.title;
     if (kid) t = t.replace(new RegExp("^" + kid.name + "(\u2019s|'s)?\\s*[:\\-]?\\s*", "i"), "");
@@ -450,7 +458,7 @@
       kids.forEach(function (k) { notesFor("forget", tm, k.id).forEach(function (n) { fg.push(k.name + ": " + noteText(n)); }); });
       if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     }
-    eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { body.push(whoRow(e, tm, "family")); });
+    eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { body.push(whoRow(e, tm, "family")); });
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
     return card("Tomorrow, " + DAYS[dow(tm)], body, "tmrw");
   }
@@ -526,6 +534,7 @@
         eventsOn(f, d).forEach(function (e) {
           if (e.allDay && SPECIAL.test(e.title)) return;
           if (skip && skip(e)) return;
+          if (isPickup(e.title) && /\b(club|school)\b/i.test(e.title) && !schoolDay(d)) return; // a weekly club pickup during a break
           var key = e.title.toLowerCase() + (e.start || "");
           if (seen[key]) return; seen[key] = 1;
           evs.push({ e: e, who: f });
@@ -562,7 +571,7 @@
         if (hair.length) bits.push("Hair up: " + hair.join(", "));
       }
       dressDay(d).forEach(function (x) { bits.push(x); });
-      eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
+      eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
       body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
     }
     return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })]);
@@ -575,7 +584,7 @@
       var d = addDays(t, i), info = schoolInfo(d), bits = [];
       if (info && dow(d) >= 1 && dow(d) <= 5) bits.push(info.kind === "off" ? "No school, " + info.label.toLowerCase() : info.label);
       dressDay(d).forEach(function (x) { bits.push(x); });
-      eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
+      eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
       kids.forEach(function (k) {
         var pu = pickupFor(d, k);
         if (pu && (pu.who || pu.why === "club")) bits.push(k.name + ": " + pickupText(pu).replace("Pickup", "pickup"));
@@ -644,7 +653,7 @@
     var timer = morningTimer(true), al = alerts();
     if (timer && al) { al.classList.add("in-timer"); timer.appendChild(al); }
     var top = [timer || al].filter(Boolean);
-    var sched = plansCard("Today's schedule", [t], function (e) { return !e.allDay && PICKUP.test(e.title); });
+    var sched = plansCard("Today's schedule", [t], function (e) { return !e.allDay && isPickup(e.title); });
     // Phone: kids, then the schedule, then the verse. Tablet: verse under the kids.
     var grid = window.innerWidth <= 860
       ? h("div", { cls: "col" }, [morningKidsCard(), sched, verseCard(true)])
@@ -663,9 +672,9 @@
       h("div", null, [h("div", { cls: "tbig", text: "Tomorrow, " + DAYS[dow(tm)] }), hiLo(tm) ? h("div", { cls: "evwx hl", text: hiLo(tm) }) : null, school && dropoffText(tm) ? h("div", { cls: "evwx", text: dropoffText(tm) }) : null]),
       out.length ? h("div", { cls: "alerts in-timer" }, out.map(function (a) { return h("div", { cls: "alert " + a[0], text: a[1] }); })) : null
     ]);
-    var tonight = plansCard("Still tonight", [t], function (e) { return e.allDay || PICKUP.test(e.title) || (e.end || e.start) <= nowHM(); }, { next: true });
+    var tonight = plansCard("Still tonight", [t], function (e) { return e.allDay || isPickup(e.title) || (e.end || e.start) <= nowHM(); }, { next: true });
     if (!tonight.querySelector(".ev")) tonight = null;
-    var sched = plansCard("Tomorrow's schedule", [tm], function (e) { return PICKUP.test(e.title); });
+    var sched = plansCard("Tomorrow's schedule", [tm], function (e) { return isPickup(e.title); });
     sched.classList.add("sched"); if (tonight) tonight.classList.add("tonight");
     var left = school ? morningKidsCard(tm, "Get the kids ready", { acts: true }) : null, dress = dressDay(tm);
     var special = !school && dress.length ? h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }) : null;
@@ -702,7 +711,7 @@
     var grid = h("div", { cls: "grid3 daygrid" }, [
       // Left: getting ready for what's next. Middle: the rest of today. Right: looking forward.
       h("div", { cls: "col c-prep" }, [todoCard(), readyCard(), afterSchoolCard(today())]),
-      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return PICKUP.test(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), photoCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return isPickup(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), photoCard()]),
       h("div", { cls: "col c-plans" }, [tomorrowCard(), comingDaysCard(), countdownCard(), verseCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
@@ -782,7 +791,7 @@
       }
       if (pu) body.push(h("div", { cls: "kline af", text: pickupText(pu) }));
       kidActs(d, k).forEach(function (x) { body.push(h("div", { cls: "kline", text: x })); });
-      eventsOn("family", d).filter(function (e) { return whoOf(e, "family").name === "Everyone" && !(e.allDay && SPECIAL.test(e.title)) && !PICKUP.test(e.title); })
+      eventsOn("family", d).filter(function (e) { return whoOf(e, "family").name === "Everyone" && !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); })
         .forEach(function (e) { body.push(h("div", { cls: "kline", text: e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", "")) })); });
       if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
       return card(title, body, "kday");
