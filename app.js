@@ -12,7 +12,7 @@
   var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["chores", "Chores"]];
   var MENU = [["added", "Just added"], ["plan", "Plan"]]; // behind the menu button, so they aren't top of mind
   function isTab(name) { return TABS.concat(MENU).some(function (t) { return t[0] === name; }); }
-  var SUBTABS = [["lunch", "Lunch and coming up"], ["lists", "Add by hand"]];
+  var SUBTABS = [["lunch", "Meals and coming up"], ["lists", "Add by hand"]];
 
   var S = {
     code: localStorage.getItem(CODE_KEY) || "",
@@ -642,6 +642,24 @@
     return body.length ? card("Coming up", body, "days") : null;
   }
 
+  // Dinner: one for the date, else the weekly one (pizza every Friday).
+  function dinnerFor(day) {
+    var ds = ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "dinner"; });
+    return ds.filter(function (n) { return n.day === day; })[0] ||
+      ds.filter(function (n) { return !n.day && (n.weekdays || []).indexOf(isoDow(day)) >= 0 && (n.skip_days || []).indexOf(day) < 0; })[0] || null;
+  }
+  // Nothing planned means no card, so it never nags.
+  function dinnerCard(days) {
+    var t = today(), got = days.filter(dinnerFor);
+    if (!got.length) return null;
+    if (days.length === 1) return card(days[0] === t ? "Dinner tonight" : "Dinner tomorrow", [h("div", { cls: "meal", text: dinnerFor(days[0]).title })], "dinner");
+    return card("Dinner", got.map(function (d) { return h("div", { cls: "ev" }, [h("div", { cls: "t", text: d === t ? "Tonight" : DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w meal", text: dinnerFor(d).title })]); }), "dinner");
+  }
+  function dinnerLine(day) {
+    var n = dinnerFor(day);
+    return n ? h("div", { cls: "kline dline" }, [h("span", { cls: "dl", text: "Dinner" }), h("span", { text: n.title })]) : null;
+  }
+
   // A family photo from the shared album, changing every minute (also keeps OLED pixels moving).
   function photoCard() {
     if (!S.photos.length || window.innerWidth <= 860) return null; // phones skip the photo
@@ -655,7 +673,7 @@
     if (dow(t) === 6) days.push(addDays(t, 1));
     return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
       h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true, notes: true }), photoCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true, notes: true }), dinnerCard(days), photoCard()]),
       h("div", { cls: "col c-plans" }, [weekAheadCard(days)])
     ])]));
   }
@@ -724,8 +742,8 @@
     sched.classList.add("sched"); if (tonight) tonight.classList.add("tonight");
     var left = school ? morningKidsCard(tm, "Get the kids ready", { acts: true }) : null, dress = dressDay(tm);
     var special = !school && dress.length ? h("div", { cls: "banner", text: "Special day: " + dress.join(", ") }) : null;
-    var grid = school ? h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [left, readyCard()]), h("div", { cls: "col" }, [tonight, sched, todoCard(), photoCard()])])
-      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, readyCard()]), h("div", { cls: "col" }, [todoCard(), comingDaysCard(), photoCard()])]);
+    var grid = school ? h("div", { cls: "grid-m" }, [h("div", { cls: "col" }, [left, readyCard()]), h("div", { cls: "col" }, [tonight, sched, dinnerCard([tm]), todoCard(), photoCard()])])
+      : h("div", { cls: "grid2" }, [h("div", { cls: "col" }, [special, tonight, sched, dinnerCard([tm]), readyCard()]), h("div", { cls: "col" }, [todoCard(), comingDaysCard(), photoCard()])]);
     return h("div", { cls: "stack" }, [band, grid]);
   }
   // What a kid has on besides pickup and club.
@@ -752,12 +770,12 @@
     if (inEvening()) return viewEvening();
     if (!schoolDay(today())) return viewWeekend();
     if (inMorning() || /[?&]morning\b/.test(location.search)) return viewMorning();
-    var top = [morningTimer(), alerts()].filter(Boolean);
+    var top = [morningTimer(), alerts()].filter(Boolean), t = today();
     // After drop-off: lunches are packed and kids are dressed, so the middle is the rest of today's schedule.
     var grid = h("div", { cls: "grid3 daygrid" }, [
       // Left: getting ready for what's next. Middle: the rest of today. Right: looking forward.
       h("div", { cls: "col c-prep" }, [todoCard(), readyCard(), afterSchoolCard(today())]),
-      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return isPickup(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), photoCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard("Rest of today", [today()], function (e) { return isPickup(e.title) || (!e.allDay && e.end && e.end <= nowHM()); }, { next: true }), dinnerCard([t]), photoCard()]),
       h("div", { cls: "col c-plans" }, [tomorrowCard(), comingDaysCard(), countdownCard(), verseCard()])
     ]);
     return top.length ? h("div", { cls: "stack" }, top.concat([grid])) : grid;
@@ -812,6 +830,7 @@
       var r = eventRow(e, day); r.classList.add("who"); r.style.setProperty("--who", WHO_COLOR[name]); return r;
     }));
     else body.push(h("div", { cls: "empty", text: note || "Nothing on the calendar." }));
+    body.push(dinnerLine(day));
     return h("div", { cls: "grid2" }, [
       card(label + "'s schedule", body),
       h("div", { cls: "col" }, [prepCard(name), weekCard(name)].filter(Boolean))
@@ -839,6 +858,7 @@
       kidActs(d, k).forEach(function (x) { body.push(h("div", { cls: "kline", text: x })); });
       eventsOn("family", d).filter(function (e) { return whoOf(e, "family").name === "Everyone" && !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); })
         .forEach(function (e) { body.push(h("div", { cls: "kline", text: e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", "")) })); });
+      if (dinnerFor(d)) body.push(dinnerLine(d));
       if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
       return card(title, body, "kday");
     };
@@ -896,18 +916,34 @@
     }
     return h("div", { cls: "lgrid" }, [
       card("Lunch, next five weeks", [pick, h("table", { cls: "month" + (ed ? " editing" : "") }, [head].concat(rows))]),
-      h("div", { cls: "col" }, [comingUpCard(), foodCard()])
+      h("div", { cls: "col" }, [dinnersCard(), comingUpCard(), foodCard()])
     ]);
+  }
+  // The next seven dinners, with a line to add or replace one.
+  function dinnersCard() {
+    var t = today(), days = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return addDays(t, i); });
+    var body = days.map(function (d) {
+      var n = dinnerFor(d);
+      return h("div", { cls: "item" }, [h("div", { cls: "dday", text: d === t ? "Tonight" : DAYS[dow(d)].slice(0, 3) }),
+        h("div", { cls: n ? "tt" : "dim", style: "flex:1", text: n ? n.title + (n.day ? "" : " (weekly)") : "Not planned" }), n ? xButton(n, removeNote) : null]);
+    });
+    var sel = h("select", { "aria-label": "Day" }, days.map(function (d) { return h("option", { value: d, text: d === t ? "Tonight" : DAYS[dow(d)] }); }));
+    var inp = h("input", { type: "text", placeholder: "Tacos", maxlength: "80", "aria-label": "Dinner" });
+    body.push(h("div", { cls: "add" }, [sel, inp, h("button", { text: "Set", onclick: function () {
+      var v = inp.value.trim(); if (!v) return; inp.value = "";
+      rpc("jarvis_note_add", { p_code: S.code, p_kind: "dinner", p_kid: "", p_title: v, p_day: sel.value, p_weekdays: null, p_at: "" }).then(loadData, loadData);
+    } })]));
+    return card("Dinners", body, "dinners");
   }
   // What Claude or Alexa added in the last week, newest first, so it's easy to check and undo.
   function viewAdded() {
-    var list = ((S.data && S.data.notes) || []).filter(function (n) { return n.source && Date.now() - Date.parse(n.created_at) < 7 * 864e5; })
+    var list = ((S.data && S.data.notes) || []).filter(function (n) { return n.source && n.kind !== "dinner" && Date.now() - Date.parse(n.created_at) < 7 * 864e5; })
       .sort(function (a, b) { return Date.parse(b.created_at) - Date.parse(a.created_at); });
     var body = list.length ? list.map(noteRow) : [h("div", { cls: "empty", text: "Nothing in the last week. What Claude or Alexa adds shows up here." })];
     return card("Just added", body);
   }
   // Everything added for the days ahead (mostly by Hannah's Claude), so it can be checked and removed.
-  var KIND_LABEL = { special: "Special day", forget: "Don't forget", after: "After school", event: "Event" };
+  var KIND_LABEL = { special: "Special day", forget: "Don't forget", after: "After school", event: "Event", dinner: "Dinner" };
   function noteRow(n) {
     var kids = (S.data && S.data.kids) || [];
     var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];
@@ -920,7 +956,7 @@
   }
   function comingUpCard() {
     var t = today(), until = addDays(t, 30);
-    var body = ((S.data && S.data.notes) || []).filter(function (n) { return !n.day || ((n.end_day || n.day) >= t && n.day <= until); })
+    var body = ((S.data && S.data.notes) || []).filter(function (n) { return n.kind !== "dinner" && (!n.day || ((n.end_day || n.day) >= t && n.day <= until)); })
       .sort(function (a, b) { return (a.day || "0").localeCompare(b.day || "0"); }).map(noteRow);
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing yet. Ask Claude to add things from a newsletter or bulletin, or use Add by hand." }));
     return card("Coming up", body, "coming");

@@ -355,6 +355,11 @@ td.lc .lw svg { display: none; }
 .kline .dim { font-size: 18px; }
 .kday .fg.big { font-size: 24px; }
 
+/* Dinner */
+.meal { font-size: 28px; font-weight: 800; line-height: 1.25; }
+.dline .dl { color: var(--ink-2); font-size: 20px; }
+.dday { width: 88px; flex: none; font-weight: 800; color: var(--ink-2); }
+
 /* Can't refresh, can't connect, and Undo */
 #stale { border: 2px solid #4a3c1c; color: var(--warn); border-radius: 12px; padding: 8px 14px; margin-bottom: 10px; font-size: 18px; font-weight: 800; }
 .offline { text-align: center; margin-top: 22vh; font-size: 22px; font-weight: 700; color: var(--ink-2); }
@@ -382,7 +387,7 @@ td.lc .lw svg { display: none; }
   .timer.eve + .grid-m { display: flex; flex-direction: column; align-items: stretch; gap: var(--gap); }
   .timer.eve + .grid-m > .col { display: contents; }
   .timer.eve + .grid-m .card { order: 5; }
-  .timer.eve + .grid-m .mkids { order: 1; } .timer.eve + .grid-m .tonight { order: 2; } .timer.eve + .grid-m .sched { order: 3; } .timer.eve + .grid-m .ready { order: 4; }
+  .timer.eve + .grid-m .mkids { order: 1; } .timer.eve + .grid-m .tonight { order: 2; } .timer.eve + .grid-m .sched { order: 3; } .timer.eve + .grid-m .dinner { order: 3; } .timer.eve + .grid-m .ready { order: 4; }
   /* Plan: what's coming up first, then the long lunch list */
   .lgrid { display: flex; flex-direction: column; align-items: stretch; } .lgrid > .col { display: contents; } .lgrid .coming { order: -1; }
   /* Lunch grid: each day stacks, with the three kids side by side */

@@ -31,6 +31,7 @@ When the user shares a school newsletter, church bulletin, flyer, email or notes
 - todo: one-off household tasks for the shared to-do list.
 Use who = the kid's name when it applies to one child, or "everyone". Always include source (e.g. "School newsletter, Jan 5").
 School lunch: kids pack unless marked buying. Use lunch_plan to see menus, choices and each kid's food likes, set_lunch to mark buying or packing, and set_food to record foods a kid likes or won't eat. When asked to plan lunches, mark buying on days the menu has something that kid likes and nothing they won't eat, then report what you set.
+Dinners: set_dinners sets the family's dinner for a night or a weekly repeat. When asked to plan the week, check list_items first, suggest a short list, and set it once they agree. If they just name a dinner, set it right away.
 Get-ready reminders: prep_rules adds a rule like "Book club, 3 days before: finish the book"; the tablet then flags matching calendar events ahead of time on that person's page.
 Weekly plans use weekdays. When one week is off, find the weekly item with list_items and call skip_day.
 Quick notes ("Lily needs her library book tomorrow"): add them right away and confirm in one short line. Only ask if the day or the child is unclear.
@@ -100,6 +101,16 @@ const TOOLS = [
       type: "object",
       properties: { items: { type: "array", items: { type: "object", properties: {
         who: { type: "string" }, food: { type: "string", description: "Simple words that appear in menus, e.g. 'pizza'" }, likes: { type: "boolean" }, remove: { type: "boolean" } }, required: ["who", "food"] } } },
+      required: ["items"],
+    },
+  },
+  {
+    name: "set_dinners",
+    description: "Set, change or clear the family's dinners, one or many at once. Use date for one night, or weekday for a dinner that repeats every week (pizza every Friday). A date beats the weekly one. Setting a night replaces what was there. Leave meal empty to clear it. See what's planned with list_items (kind dinner).",
+    inputSchema: {
+      type: "object",
+      properties: { items: { type: "array", items: { type: "object", properties: {
+        date: { type: "string", description: "YYYY-MM-DD" }, weekday: { type: "string", description: "e.g. Friday, only for a weekly repeat" }, meal: { type: "string", description: "Short, e.g. 'Tacos' or 'Leftovers'. Empty clears it." }, source: { type: "string" } }, required: ["meal"] } } },
       required: ["items"],
     },
   },
@@ -253,6 +264,25 @@ async function setFood(items: any[]) {
   }
   return { set: done, skipped };
 }
+async function setDinners(items: any[]) {
+  const done: string[] = [], skipped: string[] = [];
+  for (const it of items ?? []) {
+    const meal = String(it.meal ?? "").trim().slice(0, 80), wd = WD[String(it.weekday ?? "").trim().toLowerCase()];
+    const day = isDate(it.date) ? it.date : null, label = day ?? (wd ? "every " + String(it.weekday).trim() : "");
+    if (!label) { skipped.push(`${meal || "(blank)"}: needs a date or a weekday`); continue; }
+    if (day && day < today()) { skipped.push(`${meal || "(blank)"}: ${day} is already past`); continue; }
+    if (!meal) {
+      const base = db.from("jarvis_notes").delete().eq("kind", "dinner");
+      const { data } = await (day ? base.eq("day", day) : base.is("day", null).contains("weekdays", [wd])).select("id");
+      if (data?.length) done.push(`cleared ${label}`); else skipped.push(`${label}: nothing was set`);
+      continue;
+    }
+    // A database trigger replaces whatever dinner was already in that spot.
+    const { error } = await db.from("jarvis_notes").insert({ kind: "dinner", title: meal, day, weekdays: day ? null : [wd], source: it.source ? String(it.source).slice(0, 200) : "Dinner plan" });
+    if (error) skipped.push(`${label}: ${error.message}`); else done.push(`${label}: ${meal}`);
+  }
+  return { set: done, skipped };
+}
 async function prepRules(a: any) {
   if (a.action === "add") {
     if (!["hannah", "adam"].includes(a.person) || !a.match || !a.note) return { added: false, reason: "need person, match and note" };
@@ -279,6 +309,7 @@ async function callTool(name: string, args: any) {
     case "lunch_plan": return await lunchPlan(args?.from, args?.to);
     case "set_lunch": return await setLunch(args?.items ?? []);
     case "set_food": return await setFood(args?.items ?? []);
+    case "set_dinners": return await setDinners(args?.items ?? []);
     case "prep_rules": return await prepRules(args ?? {});
     default: throw new Error(`Unknown tool ${name}`);
   }
