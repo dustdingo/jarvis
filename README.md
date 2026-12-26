@@ -39,3 +39,10 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - Trash reminder: the evening before and the morning of `trashDay` in `config.js` (Thursday). A note of kind `trash` moves one week's pickup, for holidays.
 - No-school and half days: `jarvis_school_calendar` (BCSD 2026-27, December onward). Alerts show up to 4 days ahead; the timer and lunch toggles skip days off.
 - Verse of the day: `jarvis-verse` function, ESV text, one verse per day from a fixed list. Needs the `ESV_API_KEY` edge function secret.
+
+## Declutter 2027 (`/declutter/`)
+
+- A shared checklist for Adam and Hannah, made for phones: this week, rooms, the year, and a list of things to sell. Same family code; each phone remembers who is using it.
+- Tables and functions: `supabase/migrations/015_declutter.sql`. The rooms, tasks and tips live only in the database, not in this public repo.
+- `declutter_tasks.things_id` is the matching to-do in Things. The page can't check it off there; Claude can.
+- Jarvis shows only the coming rooms ("Declutter: Garage") in Tomorrow, Coming up and The week ahead, read from `declutter_ahead`.

@@ -1,0 +1,317 @@
+(function () {
+  "use strict";
+  var CFG = window.JARVIS_CONFIG;
+  var CODE_KEY = "cc_code"; // shared with Jarvis and Chore Royale: one family code unlocks all three
+  var app = document.getElementById("app"), sheet = document.getElementById("sheet"), toast = document.getElementById("toast");
+  var S = {
+    code: localStorage.getItem(CODE_KEY) || "",
+    me: localStorage.getItem("declutter_me") || "",
+    all: localStorage.getItem("declutter_all") === "1",
+    data: null, good: "null", err: "", offline: false, pick: null
+  };
+  var writes = 0, version = 0, toastTimer;
+
+  // ---------- small helpers ----------
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+      else if (k === "text") el.textContent = v;
+      else if (k === "value") el.value = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    });
+    for (var i = 2; i < arguments.length; i++) [].concat(arguments[i]).forEach(function (c) { if (c != null && c !== false) el.append(c); });
+    return el;
+  }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function date(s) { var p = s.split("-"); return new Date(+p[0], p[1] - 1, +p[2], 12); }
+  function plus(s, n) { var d = date(s); d.setDate(d.getDate() + n); return iso(d); }
+  function today() { return iso(new Date()); }
+  function saturday() { return plus(today(), 6 - new Date().getDay()); } // this Saturday, today included
+  function fmt(s, o) { return date(s).toLocaleDateString("en-US", o); }
+  function short(s) { return fmt(s, { month: "short", day: "numeric" }); }
+  function long(s) { return fmt(s, { weekday: "long", month: "long", day: "numeric" }); }
+  function room(id) { return S.data.rooms.filter(function (r) { return r.id === id; })[0]; }
+  function done(list) { return list.filter(function (t) { return t.done_at; }).length; }
+  function mine(t) { return S.all || t.owner === "Shared" || t.owner === S.me; }
+  function where(t) { // "Garage large shelving", "Kitchen", "Adam's dresser"
+    var r = room(t.room).name;
+    return !t.grp || /^(Cabinets|Late fall|Added later)/.test(t.grp) ? r : t.grp;
+  }
+
+  // ---------- data ----------
+  function rpc(name, args) {
+    args.p_code = S.code;
+    return fetch(CFG.url + "/rest/v1/rpc/" + name, {
+      method: "POST", headers: { apikey: CFG.key, "Content-Type": "application/json" }, body: JSON.stringify(args)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var b = t ? JSON.parse(t) : null;
+        if (!r.ok) throw new Error((b && b.message) || "HTTP " + r.status);
+        return b;
+      });
+    });
+  }
+  function busy() { // don't redraw under someone who is typing
+    var a = document.activeElement;
+    return sheet.open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  }
+  function load() {
+    if (!S.code) return Promise.resolve();
+    var v = version;
+    return rpc("declutter_get", {}).then(function (d) {
+      if (v !== version || writes) return; // something changed here while this was on its way
+      var fresh = JSON.stringify(d), same = !S.offline && fresh === JSON.stringify(S.data);
+      S.offline = false; S.good = fresh;
+      if (same) return;
+      S.data = d;
+      if (!busy()) render();
+    }).catch(function (e) {
+      if (/locked/.test(e.message)) { localStorage.removeItem(CODE_KEY); S.code = ""; S.data = null; sheet.close(); render(); }
+      else if (!S.offline) { S.offline = true; if (!busy()) render(); }
+    });
+  }
+  // Show the change right away, save it, then read back what the other person may have changed.
+  function save(name, args) {
+    version++; writes++; render();
+    return rpc(name, args).then(function () { writes--; return load(); }, function (e) {
+      writes--;
+      if (!writes) { S.data = JSON.parse(S.good); render(); } // put back what the list really says
+      say(/locked/.test(e.message) ? "Please enter the family code again." : "That didn't save. Check your connection and try again.");
+      return load();
+    });
+  }
+  function setDone(t, on) {
+    t.done_at = on ? new Date().toISOString() : null; t.done_by = on ? S.me : null;
+    if (on) say("Done: " + t.title, [["Undo", function () { setDone(find(t.id) || t, false); }]]);
+    save("declutter_done", { p_id: t.id, p_done: on, p_who: S.me });
+  }
+  function find(id) { return S.data.tasks.filter(function (t) { return t.id === id; })[0]; }
+  function patch(t, p) { Object.assign(t, p); return save("declutter_task_set", { p_id: t.id, p_patch: p }); }
+  function removeTask(t) {
+    S.data.tasks = S.data.tasks.filter(function (x) { return x.id !== t.id; });
+    save("declutter_task_set", { p_id: t.id, p_patch: { removed: true } });
+    say("Removed: " + t.title, [["Undo", function () { save("declutter_task_set", { p_id: t.id, p_patch: { removed: false } }); }]]);
+  }
+  function say(msg, acts) {
+    clearTimeout(toastTimer);
+    toast.replaceChildren(h("span", { text: msg }));
+    (acts || []).forEach(function (a) { toast.append(h("button", { type: "button", text: a[0], onclick: function () { toast.hidden = true; a[1](); } })); });
+    toast.hidden = false;
+    toastTimer = setTimeout(function () { toast.hidden = true; }, 9000);
+  }
+  function twice(label, sure, cls, fn) { // needs a second tap
+    var b = h("button", { type: "button", class: cls, text: label }), t;
+    b.addEventListener("click", function () {
+      if (b.dataset.sure) { clearTimeout(t); fn(); return; }
+      b.dataset.sure = 1; b.textContent = sure; b.classList.add("sure", "warn");
+      t = setTimeout(function () { delete b.dataset.sure; b.textContent = label; b.classList.remove("sure", "warn"); }, 5000);
+    });
+    return b;
+  }
+
+  // ---------- pieces ----------
+  var CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l5 5L20 6" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function row(t, opt) {
+    opt = opt || {};
+    var box = h("span", { class: "box" }); box.innerHTML = CHECK;
+    var meta = h("span", { class: "m" });
+    if (t.done_at) meta.append("Done" + (t.done_by ? " by " + t.done_by : "") + ", " + short(iso(new Date(t.done_at))));
+    else {
+      if (opt.where) meta.append(where(t) + ", ");
+      meta.append(h("span", { class: t.owner, text: t.owner }));
+      if (!opt.noDate) meta.append(", " + short(t.day));
+      if (t.note) meta.append(", has a note");
+    }
+    return h("div", { class: "task" + (t.done_at ? " done" : "") },
+      h("button", { type: "button", class: "chk", role: "checkbox", "aria-checked": String(!!t.done_at), "aria-label": where(t) + ": " + t.title, "data-k": "c" + t.id, onclick: function () { setDone(t, !t.done_at); } }, box),
+      h("button", { type: "button", class: "open", "data-k": "o" + t.id, onclick: function () { edit(t); } }, h("span", { class: "t", text: t.title }), meta));
+  }
+  function bar(n, of) { var i = h("i"); i.style.width = (of ? n / of * 100 : 0) + "%"; return h("span", { class: "bar" }, i); }
+  function filter() {
+    function chip(label, all) {
+      return h("button", { type: "button", class: "chip", "aria-pressed": String(S.all === all), "data-k": "f" + all, text: label, onclick: function () {
+        S.all = all; S.pick = null; localStorage.setItem("declutter_all", all ? "1" : "0"); render();
+      } });
+    }
+    return h("div", { class: "filter", role: "group", "aria-label": "Whose tasks" }, chip("Mine and shared", false), chip("Everyone's", true));
+  }
+  function choices(name, opts, val) { // big radio buttons
+    var f = h("div", { class: "row" });
+    opts.forEach(function (o) {
+      f.append(h("button", { type: "button", class: "chip", "aria-pressed": String(o[0] === val), text: o[1], onclick: function (e) {
+        f.dataset.v = o[0];
+        [].forEach.call(f.children, function (c) { c.setAttribute("aria-pressed", String(c === e.currentTarget)); });
+      } }));
+    });
+    f.dataset.v = val; f.setAttribute("role", "group"); f.setAttribute("aria-label", name);
+    return f;
+  }
+  function edit(t) {
+    var title = h("input", { value: t.title, maxlength: 120, required: true });
+    var day = h("input", { type: "date", value: t.day, required: true });
+    var note = h("textarea", { rows: 2, maxlength: 1000, value: t.note });
+    var owner = choices("Who has it", [["Adam", "Adam"], ["Hannah", "Hannah"], ["Shared", "Shared"]], t.owner);
+    var sat = saturday();
+    function quick(label, d) { return h("button", { type: "button", class: "chip", text: label, onclick: function () { day.value = d; } }); }
+    sheet.replaceChildren(h("form", { method: "dialog", onsubmit: function (e) {
+      e.preventDefault();
+      var p = {}, n = { title: title.value.trim(), day: day.value, note: note.value.trim(), owner: owner.dataset.v };
+      if (!n.title) { title.focus(); return; }
+      Object.keys(n).forEach(function (k) { if (n[k] !== t[k]) p[k] = n[k]; });
+      sheet.close();
+      if (Object.keys(p).length) patch(find(t.id) || t, p);
+    } },
+      h("h2", { id: "sheet-title", text: where(t) }),
+      h("label", {}, "Task", title),
+      h("fieldset", {}, h("legend", { text: "When" }), h("div", { class: "row" }, quick("This Saturday", sat), quick("Next Saturday", plus(sat, 7)), quick("A month later", plus(t.day, 28))), h("label", { style: "margin-top:10px" }, "Date", day)),
+      h("fieldset", {}, h("legend", { text: "Who has it" }), owner),
+      h("label", {}, "Note", note),
+      h("div", { class: "foot" }, twice("Remove", "Tap again to remove", "btn alt", function () { sheet.close(); removeTask(t); }),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn alt", text: "Cancel", onclick: function () { sheet.close(); } }), h("button", { class: "btn", text: "Save" })))));
+    sheet.showModal(); sheet.querySelector("h2").tabIndex = -1; sheet.querySelector("h2").focus();
+  }
+
+  // ---------- pages ----------
+  function week() {
+    var sat = saturday(), list = S.data.tasks.filter(mine);
+    var now = list.filter(function (t) { return t.day <= sat && t.day > plus(sat, -7); });
+    var old = list.filter(function (t) { return !t.done_at && t.day <= plus(sat, -7); });
+    var later = list.filter(function (t) { return !t.done_at && t.day > sat; }).sort(function (a, b) { return a.day < b.day ? -1 : a.day > b.day ? 1 : 0; });
+    var left = h("div", {}), right = h("div", {});
+    function sec(title, sub, tasks, o) { return h("section", {}, h("h2", { text: title }), sub && h("p", { class: "sub", text: sub }), tasks.map(function (t) { return row(t, o); })); }
+    var O = { where: true, noDate: true };
+    if (now.length) left.append(sec("This week", done(now) === now.length ? "All done. Nice work." : "By " + long(sat), now, O));
+    else left.append(h("section", {}, h("h2", { text: "This week" }), h("p", { class: "sub", text: "Nothing planned. Take the week off, or get ahead." })));
+    if (old.length) left.append(sec("Carried over", "Still here whenever you're ready", old, { where: true }));
+    if (later.length) {
+      var d = later[0].day;
+      left.append(sec("Coming up", long(d), later.filter(function (t) { return t.day === d; }), O));
+      var p = S.pick && find(S.pick);
+      if (p && p.done_at) p = null;
+      right.append(h("section", { class: "pick" }, h("h2", { text: "Got a few extra minutes?" }),
+        p ? row(p, { where: true }) : h("p", { text: "Pull one small task forward from later in the year." }),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn", "data-k": "pick", text: p ? "Pick another" : "Pick one for me", onclick: function () {
+          var pool = later.filter(function (t) { return t.id !== S.pick; });
+          S.pick = (pool.length ? pool : later)[Math.floor(Math.random() * (pool.length || later.length))].id; render();
+        } }))));
+    }
+    return h("div", {}, filter(), h("div", { class: "cols" }, left, right));
+  }
+  function rooms() {
+    return h("div", { class: "rooms" }, S.data.rooms.map(function (r) {
+      var l = S.data.tasks.filter(function (t) { return t.room === r.id; }), n = done(l);
+      return h("a", { class: "room", href: "#room/" + r.id }, h("h2", { text: r.name }),
+        h("div", {}, h("p", { class: "sub", text: l.length && n === l.length ? "All " + n + " done" : n + " of " + l.length + " done" }), bar(n, l.length)));
+    }));
+  }
+  function roomPage(r) {
+    var l = S.data.tasks.filter(function (t) { return t.room === r.id; }), gs = [];
+    l.forEach(function (t) { if (gs.indexOf(t.grp) < 0) gs.push(t.grp); });
+    var title = h("input", { maxlength: 120, required: true }), day = h("input", { type: "date", value: saturday(), required: true });
+    var owner = choices("Who has it", [["Adam", "Adam"], ["Hannah", "Hannah"], ["Shared", "Shared"]], "Shared");
+    var add = h("form", { class: "add", onsubmit: function (e) {
+      e.preventDefault(); var v = title.value.trim(); if (!v) return;
+      title.value = ""; title.blur();
+      save("declutter_task_add", { p_room: r.id, p_title: v, p_owner: owner.dataset.v, p_day: day.value });
+    } }, h("label", {}, "Task", title), h("label", {}, "Date", day), owner, h("div", {}, h("button", { class: "btn", text: "Add task" })));
+    return h("div", {}, h("a", { class: "back", href: "#rooms", text: "All rooms" }), h("h2", { style: "font-size:44px;margin-top:4px", text: r.name }),
+      h("p", { class: "sub", text: done(l) + " of " + l.length + " done" }), h("p", { class: "lead", text: r.intro }),
+      h("div", { class: "cols" },
+        h("div", {}, gs.map(function (g) { return h("div", {}, h("h3", { text: g || r.name }), l.filter(function (t) { return t.grp === g; }).map(function (t) { return row(t); })); }),
+          h("section", {}, h("h3", { text: "Add a task" }), add)),
+        h("div", {}, h("section", { class: "pick" }, h("h3", { style: "margin-top:0", text: "Before you start" }),
+          h("ul", { class: "tips" }, r.tips.map(function (x) { return h("li", { text: x }); })), h("p", { class: "donewhen", text: "Done when: " + r.done_when })))));
+  }
+  function year() {
+    var l = S.data.tasks.filter(mine), months = {}, out = h("div", {}), nav = h("nav", { class: "months", "aria-label": "Months" });
+    l.forEach(function (t) { var m = t.day.slice(0, 7); (months[m] = months[m] || []).push(t); });
+    Object.keys(months).sort().forEach(function (m) {
+      var days = {}, id = "m" + m;
+      months[m].forEach(function (t) { (days[t.day] = days[t.day] || []).push(t); });
+      nav.append(h("button", { type: "button", class: "chip", text: fmt(m + "-01", { month: "short" }), onclick: function () { document.getElementById(id).scrollIntoView(); } }));
+      out.append(h("section", { class: "month", id: id }, h("h2", { text: fmt(m + "-01", { month: "long", year: "numeric" }) }),
+        h("p", { class: "sub", text: done(months[m]) + " of " + months[m].length + " done" }),
+        Object.keys(days).sort().map(function (d) { return h("div", {}, h("h3", { text: long(d) }), days[d].map(function (t) { return row(t, { where: true, noDate: true }); })); })));
+    });
+    return h("div", {}, filter(), nav, out);
+  }
+  function selling() {
+    var item = h("input", { maxlength: 120, required: true });
+    function sellRow(x) {
+      function set(p) { return save("declutter_sell_set", { p_id: x.id, p_patch: p }); }
+      var box = h("span", { class: "box" }); box.innerHTML = CHECK;
+      return h("div", { class: "task sell" + (x.sold_at ? " done" : "") },
+        h("button", { type: "button", class: "chk", role: "checkbox", "aria-checked": String(!!x.sold_at), "aria-label": "Sold: " + x.item, "data-k": "s" + x.id, disabled: x.id === "new", onclick: function () {
+          x.sold_at = x.sold_at ? null : new Date().toISOString(); set({ sold: !!x.sold_at });
+        } }, box),
+        h("span", {}, h("span", { class: "t", text: x.item }), x.sold_at && h("span", { class: "m", text: "Sold " + short(iso(new Date(x.sold_at))) })),
+        x.id !== "new" && twice("Remove", "Sure?", "x", function () {
+          S.data.sell = S.data.sell.filter(function (y) { return y.id !== x.id; }); set({ removed: true });
+          say("Removed: " + x.item, [["Undo", function () { set({ removed: false }); }]]);
+        }));
+    }
+    var open = S.data.sell.filter(function (x) { return !x.sold_at; }), sold = S.data.sell.filter(function (x) { return x.sold_at; });
+    return h("div", {}, h("section", {}, h("h2", { text: "For sale" }), h("p", { class: "sub", text: "Only for things you want to sell. Anything donated or tossed doesn't need tracking." }),
+      h("form", { class: "add", onsubmit: function (e) {
+        e.preventDefault(); var v = item.value.trim(); if (!v) return;
+        item.value = ""; item.blur();
+        S.data.sell.push({ id: "new", item: v, sold_at: null });
+        save("declutter_sell_add", { p_item: v, p_who: S.me });
+      } }, h("label", {}, "Item", item), h("div", {}, h("button", { class: "btn", text: "Add" }))),
+      h("div", { style: "margin-top:18px" }, open.map(sellRow))),
+      sold.length > 0 && h("section", {}, h("h2", { text: "Sold" }), sold.map(sellRow)));
+  }
+
+  function gate() {
+    if (!S.code) {
+      var inp = h("input", { autocomplete: "off", autocapitalize: "characters", required: true });
+      return h("main", { class: "gate" }, h("div", {}, h("h1", { text: "Declutter 2027" }), h("p", { text: "Enter the family code, the same one Jarvis uses." }),
+        h("form", { onsubmit: function (e) {
+          e.preventDefault(); var v = inp.value.trim().toUpperCase(); if (!v) return;
+          S.code = v; // rpc sends it along
+          rpc("check_code", {}).then(function (ok) {
+            if (ok) { localStorage.setItem(CODE_KEY, v); S.err = ""; render(); load(); }
+            else { S.code = ""; S.err = "That code didn't work. Try again."; render(); }
+          }, function () { S.code = ""; S.err = "Can't connect right now. Try again in a minute."; render(); });
+        } }, h("label", {}, "Family code", inp), S.err && h("p", { class: "err", role: "alert", text: S.err }), h("button", { class: "btn", text: "Open" }))));
+    }
+    return h("main", { class: "gate" }, h("div", {}, h("h1", { text: "Who's this?" }), h("p", { text: "You'll see your own tasks and the shared ones first." }),
+      h("div", { class: "row" }, ["Adam", "Hannah"].map(function (n) { return h("button", { type: "button", class: "btn", text: n, onclick: function () { S.me = n; S.pick = null; localStorage.setItem("declutter_me", n); render(); } }); }))));
+  }
+
+  var shown = null;
+  function render() {
+    var path = location.hash.slice(1).split("/"), page = path[0] || "week", key = location.hash;
+    var act = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.k;
+    if (!S.code || !S.me) { app.replaceChildren(gate()); return; }
+    if (!S.data) {
+      app.replaceChildren(h("main", { class: "gate" }, h("div", {}, h("h1", { text: "Declutter 2027" }), h("p", { role: "status", text: S.offline ? "Can't reach the list right now. Trying again." : "Opening the list." }))));
+      return;
+    }
+    var r = page === "room" && room(path[1]);
+    if (page === "room" && !r) page = "rooms";
+    var n = done(S.data.tasks), of = S.data.tasks.length;
+    var body = page === "room" ? roomPage(r) : page === "rooms" ? rooms() : page === "year" ? year() : page === "sell" ? selling() : week();
+    function tab(id, label) { return h("a", { href: "#" + id, "aria-current": (page === id || (id === "rooms" && page === "room") || (id === "week" && ["rooms", "room", "year", "sell"].indexOf(page) < 0)) && "page", text: label }); }
+    app.replaceChildren(
+      h("header", { class: "top" }, h("div", { class: "wrap" }, h("h1", { text: "Declutter 2027" }),
+        h("button", { type: "button", class: "who", "aria-label": "Signed in as " + S.me + ". Switch person", text: S.me, onclick: function () { S.me = ""; render(); } }),
+        h("div", { class: "prog" }, bar(n, of), n + " of " + of + " done"))),
+      S.offline ? h("div", { class: "stale" }, h("div", { class: "wrap", text: "Can't reach the list right now. This may be out of date." })) : "",
+      h("nav", { class: "tabs", "aria-label": "Pages" }, tab("week", "This week"), tab("rooms", "Rooms"), tab("year", "Year"), tab("sell", "Sell")),
+      h("main", { class: "wrap" }, body));
+    if (shown !== key) { if (shown !== null) scrollTo(0, 0); shown = key; }
+    else if (act) { var el = app.querySelector('[data-k="' + act + '"]'); if (el) el.focus({ preventScroll: true }); }
+  }
+
+  addEventListener("hashchange", function () { toast.hidden = true; if (sheet.open) sheet.close(); render(); });
+  sheet.addEventListener("close", function () { render(); });
+  sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.close(); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+  setInterval(function () { if (!document.hidden) load(); }, 20000);
+  render(); load();
+})();

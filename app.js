@@ -93,6 +93,13 @@
     if (!S.code) return Promise.resolve();
     return rpc("get_board", { p_code: S.code, p_since: today() }).then(function (b) { S.board = b; render(); }).catch(function () {});
   }
+  // Rooms on the declutter list for the coming days (the /declutter/ page), for one line in Coming up and The week ahead.
+  function loadDeclutter() {
+    if (!S.code) return Promise.resolve();
+    var t = today();
+    return rpc("declutter_ahead", { p_code: S.code, p_from: addDays(t, 1), p_to: addDays(t, 7) }).then(function (d) { S.declutter = d || {}; render(); }).catch(function () {});
+  }
+  function declutterText(day) { var r = (S.declutter || {})[day]; return r && r.length ? "Declutter: " + r.join(", ") : ""; }
   function loadCal() {
     if (!S.code) return Promise.resolve();
     return fetch(CFG.url + "/functions/v1/jarvis-cal", {
@@ -494,6 +501,7 @@
     var fg = forgetList(tm);
     if (fg.length) body.push(h("div", { cls: "fg", text: "Don't forget: " + fg.join(", ") + "." }));
     eventsOn("family", tm).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { body.push(whoRow(e, tm, "family")); });
+    if (declutterText(tm)) body.push(h("div", { cls: "muted", text: declutterText(tm) + "." }));
     if (!body.length) body.push(h("div", { cls: "empty", text: "Nothing planned." }));
     return card("Tomorrow, " + DAYS[dow(tm)], body, "tmrw");
   }
@@ -596,9 +604,9 @@
     var t = today(), body = [], kids = (S.data && S.data.kids) || [], shown = 0, lastOff = "";
     for (var i = 1; i <= 7 && shown < 5; i++) {
       var d = addDays(t, i), info = schoolInfo(d), wk = dow(d) >= 1 && dow(d) <= 5;
-      var fg = forgetList(d), acts = noteActs(d);
+      var fg = forgetList(d), acts = noteActs(d), dc = declutterText(d);
       // A weekend day gets a line only when something was noted for it and the plans card doesn't show it already.
-      if (!wk && ((shownDays || []).indexOf(d) >= 0 || !(fg.length || acts.length))) continue;
+      if (!wk && !dc && ((shownDays || []).indexOf(d) >= 0 || !(fg.length || acts.length))) continue;
       shown++;
       var bits = [];
       if (info && wk) { bits.push(info.kind !== "off" ? info.label : info.label === lastOff ? "No school" : "No school, " + info.label.toLowerCase()); lastOff = info.kind === "off" ? info.label : lastOff; }
@@ -613,6 +621,7 @@
       kids.forEach(function (k) { kidEvents(d, k).forEach(function (e) { bits.push(k.name + ": " + evText(e, k)); }); });
       dressDay(d).forEach(function (x) { bits.push(x); });
       eventsOn("family", d).filter(function (e) { return !(e.allDay && SPECIAL.test(e.title)) && !isPickup(e.title); }).forEach(function (e) { bits.push(e.title + (e.allDay ? "" : " " + hm12(e.start).replace(":00", ""))); });
+      if (dc) bits.push(dc);
       body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
     }
     return card("The week ahead", body.length ? body : [h("div", { cls: "empty", text: "Nothing yet." })], "week");
@@ -634,6 +643,7 @@
       });
       var buyers = kids.filter(function (k) { return schoolDay(d) && isBuying(d, k.id); }).map(function (k) { return k.name; });
       if (buyers.length) bits.push("Buying lunch: " + buyers.join(", "));
+      if (declutterText(d)) bits.push(declutterText(d));
       if (bits.length) body.push(h("div", { cls: "ev" }, [h("div", { cls: "t", text: DAYS[dow(d)].slice(0, 3) }), h("div", { cls: "w" }, [h("div", { cls: "wk-line", text: bits.join(". ") + "." })])]));
     }
     return body.length ? card("Coming up", body, "days") : null;
@@ -1321,7 +1331,7 @@
       .then(function (j) { if (j && j.text && S.data) { S.data.verse = j; render(); } })
       .catch(function () {});
   }
-  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); loadPhotos(); loadBoard(); }
+  function refreshAll() { loadData().then(loadVerse); loadCal(); loadWx(); loadPhotos(); loadBoard(); loadDeclutter(); }
 
   // ---------- start ----------
   window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && isTab(t)) { S.tab = t; render(); } });
@@ -1330,6 +1340,7 @@
   refreshAll();
   setInterval(loadData, 30000);
   setInterval(loadBoard, 60000);
+  setInterval(loadDeclutter, 10 * 60000);
   setInterval(loadCal, 10 * 60000);
   setInterval(loadPhotos, 30 * 60000);
   setInterval(loadWx, 30 * 60000);
