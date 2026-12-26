@@ -280,7 +280,7 @@
     kids.forEach(function (k) { notesFor("special", day, k.id).forEach(function (n) { out.push(k.name + ": " + n.title); }); });
     return out;
   }
-  function hairUp(kid, day) { return (kid.hair_up_days || []).indexOf(isoDow(day)) >= 0; }
+  function hairUp(kid, day) { return schoolDay(day) && (kid.hair_up_days || []).indexOf(isoDow(day)) >= 0; }
   // "Don't forget" items and after-school plans: one date, or repeating weekdays. kidId null = everyone.
   function notesFor(kind, day, kidId) {
     return ((S.data && S.data.notes) || []).filter(function (n) {
