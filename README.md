@@ -43,6 +43,7 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 ## Declutter 2027 (`/declutter/`)
 
 - A shared checklist for Adam and Hannah, made for phones: this week, rooms, the year, and a list of things to sell. Same family code; each phone remembers who is using it.
-- Tables and functions: `supabase/migrations/015_declutter.sql`. The rooms, tasks and tips live only in the database, not in this public repo.
+- Tables and functions: `supabase/migrations/015_declutter.sql`. The rooms, tasks, tips and floor plan live only in the database, never in this public repo.
 - `declutter_tasks.things_id` is the matching to-do in Things. The page can't check it off there; Claude can.
+- The House page draws the floor plan. Each room is cut into even pieces, one per task, and a piece turns green when its task is done.
 - Jarvis shows only the coming rooms ("Declutter: Garage") in Tomorrow, Coming up and The week ahead, read from `declutter_ahead`.

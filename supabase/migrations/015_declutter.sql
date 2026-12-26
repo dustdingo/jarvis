@@ -33,11 +33,17 @@ create table if not exists public.declutter_sell (
   removed boolean not null default false,
   created_at timestamptz not null default now()
 );
+-- The floor plan behind the progress map: one row, loaded privately.
+create table if not exists public.declutter_plan (
+  id int primary key default 1 check (id = 1),
+  data jsonb not null
+);
 create index if not exists declutter_tasks_room on public.declutter_tasks(room);
 
 alter table public.declutter_rooms enable row level security;
 alter table public.declutter_tasks enable row level security;
 alter table public.declutter_sell  enable row level security;
+alter table public.declutter_plan  enable row level security;
 
 create or replace function public.declutter_get(p_code text)
 returns json language plpgsql security definer set search_path = public as $$
@@ -50,6 +56,13 @@ begin
               from public.declutter_tasks t where not t.removed),
     'sell', (select coalesce(json_agg(json_build_object('id',x.id,'item',x.item,'sold_at',x.sold_at) order by x.created_at),'[]')
              from public.declutter_sell x where not x.removed));
+end $$;
+
+create or replace function public.declutter_floor(p_code text)
+returns json language plpgsql security definer set search_path = public as $$
+begin
+  if not public._code_ok(p_code) then raise exception 'locked'; end if;
+  return (select data from public.declutter_plan where id = 1);
 end $$;
 
 create or replace function public.declutter_done(p_code text, p_id uuid, p_done boolean, p_who text)
@@ -119,14 +132,16 @@ begin
     group by x.day) d);
 end $$;
 
-revoke all on table public.declutter_rooms, public.declutter_tasks, public.declutter_sell from anon, authenticated;
+revoke all on table public.declutter_rooms, public.declutter_tasks, public.declutter_sell, public.declutter_plan from anon, authenticated;
 revoke all on function
   public.declutter_get(text), public.declutter_done(text,uuid,boolean,text), public.declutter_task_set(text,uuid,jsonb),
   public.declutter_task_add(text,text,text,text,date), public.declutter_sell_add(text,text,text),
-  public.declutter_sell_set(text,uuid,jsonb), public.declutter_ahead(text,date,date)
+  public.declutter_sell_set(text,uuid,jsonb), public.declutter_ahead(text,date,date),
+  public.declutter_floor(text)
 from public;
 grant execute on function
   public.declutter_get(text), public.declutter_done(text,uuid,boolean,text), public.declutter_task_set(text,uuid,jsonb),
   public.declutter_task_add(text,text,text,text,date), public.declutter_sell_add(text,text,text),
-  public.declutter_sell_set(text,uuid,jsonb), public.declutter_ahead(text,date,date)
+  public.declutter_sell_set(text,uuid,jsonb), public.declutter_ahead(text,date,date),
+  public.declutter_floor(text)
 to anon, authenticated;

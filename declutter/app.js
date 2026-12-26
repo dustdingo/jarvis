@@ -7,7 +7,7 @@
     code: localStorage.getItem(CODE_KEY) || "",
     me: localStorage.getItem("declutter_me") || "",
     all: localStorage.getItem("declutter_all") === "1",
-    data: null, good: "null", err: "", offline: false, pick: null
+    data: null, plan: null, good: "null", err: "", offline: false, pick: null
   };
   var writes = 0, version = 0, toastTimer;
 
@@ -74,6 +74,9 @@
       else if (!S.offline) { S.offline = true; if (!busy()) render(); }
     });
   }
+  function loadPlan() {
+    if (S.code && !S.plan) rpc("declutter_floor", {}).then(function (p) { S.plan = p; if (p && S.data && !busy()) render(); }).catch(function () {});
+  }
   // Show the change right away, save it, then read back what the other person may have changed.
   function save(name, args) {
     version++; writes++; render();
@@ -86,7 +89,12 @@
   }
   function setDone(t, on) {
     t.done_at = on ? new Date().toISOString() : null; t.done_by = on ? S.me : null;
-    if (on) say("Done: " + t.title, [["Undo", function () { setDone(find(t.id) || t, false); }]]);
+    if (on) {
+      var rest = S.data.tasks.filter(function (x) { return x.room === t.room && onMap(x) && !x.done_at; }), acts = [["Undo", function () { setDone(find(t.id) || t, false); }]];
+      S.glow = t.id;
+      if (S.plan && location.hash !== "#house") acts.push(["See the house", function () { location.hash = "house"; }]);
+      say(rest.length || !onMap(t) ? "Done: " + t.title : room(t.room).name + " is all done!", acts);
+    }
     save("declutter_done", { p_id: t.id, p_done: on, p_who: S.me });
   }
   function find(id) { return S.data.tasks.filter(function (t) { return t.id === id; })[0]; }
@@ -175,6 +183,90 @@
     sheet.showModal(); sheet.querySelector("h2").tabIndex = -1; sheet.querySelector("h2").focus();
   }
 
+  // ---------- floor plan ----------
+  // Every room is cut into even pieces, one per task. A piece turns green when its task is done.
+  function onMap(t) { return !/^Late fall/.test(t.grp); } // a decision for later, not a spot in the room
+  function area(p) { for (var a = 0, i = 0, j = p.length - 1; i < p.length; j = i++) a += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return Math.abs(a / 2); }
+  function slice(p, ax, at, keep) { // the part of p on one side of a straight cut
+    var out = [];
+    p.forEach(function (b, i) {
+      var a = p[(i + p.length - 1) % p.length], A = (a[ax] - at) * keep, B = (b[ax] - at) * keep;
+      if ((A < 0) !== (B < 0)) { var k = A / (A - B); out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]); }
+      if (B >= 0) out.push(b);
+    });
+    return out;
+  }
+  function pieces(p, list) {
+    if (list.length < 2) return list.length ? [{ t: list[0], p: p }] : [];
+    var lo = [0, 1].map(function (k) { return Math.min.apply(null, p.map(function (q) { return q[k]; })); });
+    var hi = [0, 1].map(function (k) { return Math.max.apply(null, p.map(function (q) { return q[k]; })); });
+    var ax = hi[0] - lo[0] >= hi[1] - lo[1] ? 0 : 1, half = Math.ceil(list.length / 2), want = area(p) * half / list.length;
+    for (var a = lo[ax], b = hi[ax], n = 0; n < 24; n++) { var m = (a + b) / 2; if (area(slice(p, ax, m, -1)) < want) a = m; else b = m; }
+    return pieces(slice(p, ax, a, -1), list.slice(0, half)).concat(pieces(slice(p, ax, a, 1), list.slice(half)));
+  }
+  function svg(tag, attrs, text) {
+    var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    Object.keys(attrs).forEach(function (k) { if (attrs[k] != null) el.setAttribute(k, attrs[k]); });
+    if (text) el.textContent = text;
+    return el;
+  }
+  function pts(p) { return p.map(function (q) { return q[0].toFixed(2) + "," + q[1].toFixed(2); }).join(" "); }
+  function spaceTasks(sp) {
+    function picked(x, t) { return (x.pick || []).some(function (k) { return k === t.grp || k === t.title; }); }
+    var all = [].concat.apply([], S.plan.floors.map(function (f) { return f.spaces; })).filter(function (x) { return x.room === sp.room && x.pick; });
+    return S.data.tasks.filter(function (t) {
+      return t.room === sp.room && onMap(t) && (sp.pick ? picked(sp, t) : !all.some(function (x) { return picked(x, t); }));
+    });
+  }
+  function drawSpace(g, sp, one) {
+    pieces(sp.poly, spaceTasks(sp)).forEach(function (x) {
+      var el = svg("polygon", { points: pts(x.p), class: "pc" + (x.t.done_at ? " on" : "") + (x.t.done_at && x.t.id === S.glow ? " glow" : "") });
+      el.append(svg("title", {}, where(x.t) + ": " + x.t.title + (x.t.done_at ? " (done)" : "")));
+      if (one) el.addEventListener("click", function () { edit(x.t); });
+      g.append(el);
+    });
+  }
+  function house() {
+    if (!S.plan) return null;
+    var box = h("div", { class: "house" });
+    var W = Math.max.apply(null, S.plan.floors.map(function (f) { return f.w; }));
+    S.plan.floors.forEach(function (f) {
+      var names = {}, el = svg("svg", { viewBox: "0 0 " + f.w + " " + f.h, role: "img", style: "width:" + (f.w / W * 100) + "%" });
+      f.spaces.forEach(function (sp) {
+        if (!sp.room || !room(sp.room)) { el.append(svg("polygon", { points: pts(sp.poly), class: "other" })); return; }
+        var all = S.data.tasks.filter(function (t) { return t.room === sp.room && onMap(t); }), n = done(all), full = all.length && n === all.length;
+        names[sp.room] = room(sp.room).name + ", " + n + " of " + all.length + " done";
+        var g = svg("g", { class: "spot" + (full ? " full" : "") });
+        g.addEventListener("click", function () { location.hash = "room/" + sp.room; });
+        drawSpace(g, sp);
+        el.append(g);
+      });
+      el.append(svg("path", { d: f.walls, class: "wall", "fill-rule": "evenodd" }));
+      f.spaces.forEach(function (sp) {
+        if (!sp.label || !room(sp.room)) return;
+        var xs = sp.poly.map(function (q) { return q[0]; }), ys = sp.poly.map(function (q) { return q[1]; });
+        var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+        var x = (x0 + x1) / 2, y = (y0 + y1) / 2, tight = x1 - x0 < 6, all = S.data.tasks.filter(function (t) { return t.room === sp.room && onMap(t); }), n = done(all), full = all.length && n === all.length;
+        var side = tight && y1 - y0 > 9;
+        el.append(svg("text", { x: x, y: tight ? y + .8 : y - .1, class: "lbl" + (full ? " full" : ""), transform: side ? "rotate(-90 " + x + " " + y + ")" : null }, sp.label));
+        if (!tight) el.append(svg("text", { x: x, y: y + 2.3, class: "lbl" + (full ? " full" : "") }, full ? "Done" : n + "/" + all.length));
+      });
+      el.setAttribute("aria-label", f.name + ". " + Object.keys(names).map(function (k) { return names[k]; }).join(". "));
+      box.append(h("figure", {}, el, h("figcaption", { text: f.name })));
+    });
+    return box;
+  }
+  function roomMap(id) { // one room, larger; tap a piece to open its task
+    if (!S.plan) return null;
+    var sps = [].concat.apply([], S.plan.floors.map(function (f) { return f.spaces; })).filter(function (s) { return s.room === id; });
+    if (!sps.length) return null;
+    var P = [].concat.apply([], sps.map(function (s) { return s.poly; })), xs = P.map(function (q) { return q[0]; }), ys = P.map(function (q) { return q[1]; });
+    var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys), w = Math.max.apply(null, xs) - x, ht = Math.max.apply(null, ys) - y;
+    var el = svg("svg", { viewBox: [x - .3, y - .3, w + .6, ht + .6].join(" "), role: "img", class: "one", "aria-label": room(id).name + " floor plan. Green pieces are done." });
+    sps.forEach(function (s) { drawSpace(el, s, true); el.append(svg("polygon", { points: pts(s.poly), class: "edge" })); });
+    return h("figure", { class: "onebox" }, el, h("figcaption", { text: "Each piece is one task" }));
+  }
+
   // ---------- pages ----------
   function week() {
     var sat = saturday(), list = S.data.tasks.filter(mine);
@@ -199,16 +291,23 @@
           S.pick = (pool.length ? pool : later)[Math.floor(Math.random() * (pool.length || later.length))].id; render();
         } }))));
     }
+    var map = matchMedia("(min-width: 760px)").matches && house(); // phones have it on the House page
+    if (map) right.prepend(h("section", {}, map));
     return h("div", {}, filter(), h("div", { class: "cols" }, left, right));
   }
   function rooms() {
-    return h("div", { class: "rooms" }, S.data.rooms.map(function (r) {
+    return h("div", { class: "rooms" + (S.plan ? " side" : "") }, S.data.rooms.map(function (r) {
       var l = S.data.tasks.filter(function (t) { return t.room === r.id; }), n = done(l);
       return h("a", { class: "room", href: "#room/" + r.id }, h("h2", { text: r.name }),
         h("div", {}, h("p", { class: "sub", text: l.length && n === l.length ? "All " + n + " done" : n + " of " + l.length + " done" }), bar(n, l.length)));
     }));
   }
+  function housePage() {
+    var map = house();
+    return map ? h("div", { class: "housepage" }, h("section", {}, h("h2", { text: "Turn the house green" }), h("p", { class: "sub", text: "Every finished task fills in a piece. Tap a room to open it." }), map), rooms()) : rooms();
+  }
   function roomPage(r) {
+    var wide = matchMedia("(min-width: 760px)").matches;
     var l = S.data.tasks.filter(function (t) { return t.room === r.id; }), gs = [];
     l.forEach(function (t) { if (gs.indexOf(t.grp) < 0) gs.push(t.grp); });
     var title = h("input", { maxlength: 120, required: true }), day = h("input", { type: "date", value: saturday(), required: true });
@@ -218,12 +317,12 @@
       title.value = ""; title.blur();
       save("declutter_task_add", { p_room: r.id, p_title: v, p_owner: owner.dataset.v, p_day: day.value });
     } }, h("label", {}, "Task", title), h("label", {}, "Date", day), owner, h("div", {}, h("button", { class: "btn", text: "Add task" })));
-    return h("div", {}, h("a", { class: "back", href: "#rooms", text: "All rooms" }), h("h2", { style: "font-size:44px;margin-top:4px", text: r.name }),
-      h("p", { class: "sub", text: done(l) + " of " + l.length + " done" }), h("p", { class: "lead", text: r.intro }),
+    return h("div", {}, h("a", { class: "back", href: "#house", text: "All rooms" }), h("h2", { style: "font-size:44px;margin-top:4px", text: r.name }),
+      h("p", { class: "sub", text: done(l) + " of " + l.length + " done" }), h("p", { class: "lead", text: r.intro }), !wide && roomMap(r.id),
       h("div", { class: "cols" },
         h("div", {}, gs.map(function (g) { return h("div", {}, h("h3", { text: g || r.name }), l.filter(function (t) { return t.grp === g; }).map(function (t) { return row(t); })); }),
           h("section", {}, h("h3", { text: "Add a task" }), add)),
-        h("div", {}, h("section", { class: "pick" }, h("h3", { style: "margin-top:0", text: "Before you start" }),
+        h("div", {}, wide && roomMap(r.id), h("section", { class: "pick" }, h("h3", { style: "margin-top:0", text: "Before you start" }),
           h("ul", { class: "tips" }, r.tips.map(function (x) { return h("li", { text: x }); })), h("p", { class: "donewhen", text: "Done when: " + r.done_when })))));
   }
   function year() {
@@ -274,7 +373,7 @@
           e.preventDefault(); var v = inp.value.trim().toUpperCase(); if (!v) return;
           S.code = v; // rpc sends it along
           rpc("check_code", {}).then(function (ok) {
-            if (ok) { localStorage.setItem(CODE_KEY, v); S.err = ""; render(); load(); }
+            if (ok) { localStorage.setItem(CODE_KEY, v); S.err = ""; render(); load(); loadPlan(); }
             else { S.code = ""; S.err = "That code didn't work. Try again."; render(); }
           }, function () { S.code = ""; S.err = "Can't connect right now. Try again in a minute."; render(); });
         } }, h("label", {}, "Family code", inp), S.err && h("p", { class: "err", role: "alert", text: S.err }), h("button", { class: "btn", text: "Open" }))));
@@ -293,16 +392,16 @@
       return;
     }
     var r = page === "room" && room(path[1]);
-    if (page === "room" && !r) page = "rooms";
+    if (page === "room" && !r) page = "house";
     var n = done(S.data.tasks), of = S.data.tasks.length;
-    var body = page === "room" ? roomPage(r) : page === "rooms" ? rooms() : page === "year" ? year() : page === "sell" ? selling() : week();
-    function tab(id, label) { return h("a", { href: "#" + id, "aria-current": (page === id || (id === "rooms" && page === "room") || (id === "week" && ["rooms", "room", "year", "sell"].indexOf(page) < 0)) && "page", text: label }); }
+    var body = page === "room" ? roomPage(r) : page === "house" ? housePage() : page === "year" ? year() : page === "sell" ? selling() : week();
+    function tab(id, label) { return h("a", { href: "#" + id, "aria-current": (page === id || (id === "house" && page === "room") || (id === "week" && ["house", "room", "year", "sell"].indexOf(page) < 0)) && "page", text: label }); }
     app.replaceChildren(
       h("header", { class: "top" }, h("div", { class: "wrap" }, h("h1", { text: "Declutter 2027" }),
         h("button", { type: "button", class: "who", "aria-label": "Signed in as " + S.me + ". Switch person", text: S.me, onclick: function () { S.me = ""; render(); } }),
         h("div", { class: "prog" }, bar(n, of), n + " of " + of + " done"))),
       S.offline ? h("div", { class: "stale" }, h("div", { class: "wrap", text: "Can't reach the list right now. This may be out of date." })) : "",
-      h("nav", { class: "tabs", "aria-label": "Pages" }, tab("week", "This week"), tab("rooms", "Rooms"), tab("year", "Year"), tab("sell", "Sell")),
+      h("nav", { class: "tabs", "aria-label": "Pages" }, tab("week", "This week"), tab("house", "House"), tab("year", "Year"), tab("sell", "Sell")),
       h("main", { class: "wrap" }, body));
     if (shown !== key) { if (shown !== null) scrollTo(0, 0); shown = key; }
     else if (act) { var el = app.querySelector('[data-k="' + act + '"]'); if (el) el.focus({ preventScroll: true }); }
@@ -311,7 +410,7 @@
   addEventListener("hashchange", function () { toast.hidden = true; if (sheet.open) sheet.close(); render(); });
   sheet.addEventListener("close", function () { render(); });
   sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.close(); });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); loadPlan(); } });
   setInterval(function () { if (!document.hidden) load(); }, 20000);
-  render(); load();
+  render(); load(); loadPlan();
 })();

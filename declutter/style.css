@@ -87,7 +87,22 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:700;padding:0;margin-bot
 .gate h1{font-size:58px;margin-bottom:10px}.gate form{display:grid;gap:14px;margin-top:18px}
 .gate .btn{width:100%}.gate .row{margin-top:18px;flex-direction:column}.err{font-weight:700}
 
+/* floor plan */
+figure{margin:0}figcaption{color:var(--soft);font-weight:600;font-size:17px;margin-top:4px}
+.house{display:grid;gap:18px;margin-top:16px}
+.house svg,.one{display:block;height:auto;overflow:visible}
+.one{width:100%;max-height:300px}.onebox{margin-top:22px}
+.pc{fill:#e4e8eb;stroke:#fff;stroke-width:.14;cursor:pointer}
+.pc.on{fill:#46b36c}.full .pc{fill:#1c7a41;stroke:#1c7a41}
+.other{fill:#f7f8f9}.wall{fill:var(--ink)}.edge{fill:none;stroke:var(--ink);stroke-width:.3;pointer-events:none}
+.spot:hover .pc:not(.on){fill:#d5dbe0}
+.lbl{font:700 2.35px "Barlow Condensed","Arial Narrow",sans-serif;fill:var(--ink);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:rgba(255,255,255,.75);stroke-width:.5;stroke-linejoin:round}
+.lbl.full{fill:#fff;stroke:none}
+@media(prefers-reduced-motion:no-preference){.glow{animation:glow 1.6s ease-out}@keyframes glow{0%,30%{fill:var(--label)}}}
+
 @media(min-width:760px){
+  .housepage{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;align-items:start}
+  .rooms.side{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:26px}
   body{padding-bottom:40px}
   .gate{margin-bottom:-40px}
   .tabs{position:static;border:0;border-bottom:2px solid var(--ink);justify-content:center}
