@@ -98,10 +98,20 @@ figure{margin:0}figcaption{color:var(--soft);font-weight:600;font-size:17px;marg
 .spot:hover .pc:not(.on){fill:#d5dbe0}
 .lbl{font:700 2.35px "Barlow Condensed","Arial Narrow",sans-serif;fill:var(--ink);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:rgba(255,255,255,.75);stroke-width:.5;stroke-linejoin:round}
 .lbl.full{fill:#fff;stroke:none}
+.floor{fill:#f3f5f6;cursor:pointer}.at .pc:not(.on){fill:#c9d1d8}.full .floor{fill:#1c7a41}figcaption a{color:var(--ink);font-weight:700}
+a.btn{text-decoration:none;line-height:26px}
+.arrange{display:block;width:100%;height:auto;max-height:52vh;margin-top:18px;user-select:none;-webkit-user-select:none}
+.arrange .floor{cursor:default}
+.sec{cursor:grab;touch-action:none}.sec rect{fill:var(--paper);stroke:var(--ink);stroke-width:.12}
+.sec text{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;fill:var(--ink);text-anchor:middle}
+.sel{cursor:grabbing}.sel rect{fill:var(--label);stroke-width:.2}
+.grip{cursor:nwse-resize;touch-action:none}.grip circle{fill:var(--ink)}.grip .hit{fill:transparent}
+.names{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 @media(prefers-reduced-motion:no-preference){.glow{animation:glow 1.6s ease-out}@keyframes glow{0%,30%{fill:var(--label)}}}
 
 @media(min-width:760px){
   .housepage{display:grid;grid-template-columns:1fr 1fr;gap:0 40px;align-items:start}
+  .arr{display:grid;grid-template-columns:3fr 2fr;gap:0 40px;align-items:start}.arrange{max-height:66vh}
   .rooms.side{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:26px}
   body{padding-bottom:40px}
   .gate{margin-bottom:-40px}
