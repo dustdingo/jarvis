@@ -526,12 +526,9 @@
   }
 
   function alerts() {
-    var out = [], t = today(), now = mins(nowHM()), wd = isoDow(t), trash = CFG.trashDay || 0;
-    if (trash) {
-      var eve = (trash === 1 ? 7 : trash - 1);
-      if (wd === eve && now >= 16 * 60) out.push(["warn", "Trash goes out tonight."]);
-      if (wd === trash && now < 9 * 60) out.push(["warn", "Trash day. Is the can at the curb?"]);
-    }
+    var out = [], t = today(), now = mins(nowHM());
+    if (trashOn(addDays(t, 1)) && now >= 16 * 60) out.push(["warn", "Trash goes out tonight."]);
+    if (trashOn(t) && now < 9 * 60) out.push(["warn", "Trash day. Is the can at the curb?"]);
     var info = schoolInfo(t);
     if (info && info.kind === "half") out.push(["warn", "Half day today. " + info.label + "."]);
     for (var i = 1; i <= 4; i++) {
@@ -642,6 +639,12 @@
     return body.length ? card("Coming up", body, "days") : null;
   }
 
+  // Trash goes out on trashDay, unless a 'trash' note moves that week's pickup to another day.
+  function trashOn(day) {
+    var mon = addDays(day, 1 - isoDow(day)), sun = addDays(mon, 6);
+    var moved = ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "trash" && n.day >= mon && n.day <= sun; });
+    return moved.length ? moved.some(function (n) { return n.day === day; }) : isoDow(day) === CFG.trashDay;
+  }
   // Dinner: one for the date, else the weekly one (pizza every Friday).
   function dinnerFor(day) {
     var ds = ((S.data && S.data.notes) || []).filter(function (n) { return n.kind === "dinner"; });
@@ -730,7 +733,7 @@
   // Evening mode (7 to 10 PM): everything needed to get ready for tomorrow.
   function viewEvening() {
     var t = today(), tm = addDays(t, 1), school = schoolDay(tm), info = schoolInfo(tm), out = [];
-    if (isoDow(tm) === CFG.trashDay) out.push(["warn", "Trash goes out tonight."]);
+    if (trashOn(tm)) out.push(["warn", "Trash goes out tonight."]);
     if (info) out.push([info.kind === "half" ? "warn" : "info", (info.kind === "off" ? "No school: " : "") + info.label + "."]);
     var band = h("section", { cls: "timer eve" }, [
       h("div", null, [h("div", { cls: "tbig", text: "Tomorrow, " + DAYS[dow(tm)] }), hiLo(tm) ? h("div", { cls: "evwx hl", text: hiLo(tm) }) : null, school && dropoffText(tm) ? h("div", { cls: "evwx", text: dropoffText(tm) }) : null]),
@@ -943,7 +946,7 @@
     return card("Just added", body);
   }
   // Everything added for the days ahead (mostly by Hannah's Claude), so it can be checked and removed.
-  var KIND_LABEL = { special: "Special day", forget: "Don't forget", after: "After school", event: "Event", dinner: "Dinner" };
+  var KIND_LABEL = { special: "Special day", forget: "Don't forget", after: "After school", event: "Event", dinner: "Dinner", trash: "Trash" };
   function noteRow(n) {
     var kids = (S.data && S.data.kids) || [];
     var k = kids.filter(function (x) { return x.id === n.kid_id; })[0];

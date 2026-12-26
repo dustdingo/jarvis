@@ -27,6 +27,7 @@ When the user shares a school newsletter, church bulletin, flyer, email or notes
 - forget: something to bring or do on a day (permission slip due, library book, money for book fair, gym clothes every Tuesday).
 - after: after-school plans and pickups (club until 4, violin 3:30, "Pickup: Mom").
 - event: dated events the family may attend (concert 6 PM, church picnic, parent night).
+- trash: that week's trash pickup moves to this date (holiday weeks). The usual day comes back the week after.
 - countdown: big things the kids look forward to (field trip, last day of school, vacation).
 - todo: one-off household tasks for the shared to-do list.
 Use who = the kid's name when it applies to one child, or "everyone". Always include source (e.g. "School newsletter, Jan 5").
@@ -58,7 +59,7 @@ const TOOLS = [
           items: {
             type: "object",
             properties: {
-              kind: { type: "string", enum: ["special", "forget", "after", "event", "countdown", "todo"] },
+              kind: { type: "string", enum: ["special", "forget", "after", "event", "trash", "countdown", "todo"] },
               who: { type: "string", description: "A kid's first name, or everyone" },
               title: { type: "string", description: "Short, plain words, e.g. 'PJ day' or 'Permission slip due'" },
               date: { type: "string", description: "YYYY-MM-DD (required unless weekdays is given, or kind is todo)" },
@@ -167,7 +168,7 @@ async function addItems(items: any[]) {
       await db.from("jarvis_countdowns").insert({ title, day: it.date });
       done.push(`countdown: ${title} (${it.date})`); continue;
     }
-    if (!["special", "forget", "after", "event"].includes(kind)) { skipped.push(`${title}: unknown kind "${kind}"`); continue; }
+    if (!["special", "forget", "after", "event", "trash"].includes(kind)) { skipped.push(`${title}: unknown kind "${kind}"`); continue; }
     let weekdays: number[] | null = null;
     if (!isDate(it.date)) {
       if ((kind === "forget" || kind === "after") && Array.isArray(it.weekdays) && it.weekdays.length) {
