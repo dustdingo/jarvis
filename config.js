@@ -10,6 +10,8 @@ window.JARVIS_CONFIG = {
   showTodos: false,
   // Evening mode: getting ready for tomorrow, until the night clock takes over at 10.
   eveningWindow: ["19:00", "22:00"],
+  // With a kitchen sensor: minutes the room is empty before the screen dims to the clock.
+  emptyMinutes: 5,
   // School-morning steps (the timer at the top).
   morning: [
     { at: "06:30", label: "Wake up" },

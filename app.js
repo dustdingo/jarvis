@@ -1221,7 +1221,7 @@
   var wakeUntil = 0;
   function nightCheck() {
     var now = nowHM(), wake = schoolDay(today()) ? (CFG.morningWindow || ["05:30"])[0] : "06:00";
-    var night = (now >= "22:00" || now < wake) && Date.now() > wakeUntil && !/[?&]awake\b/.test(location.search);
+    var night = ((now >= "22:00" || now < wake) && !/[?&]awake\b/.test(location.search) || roomEmpty()) && Date.now() > wakeUntil;
     var n = document.getElementById("night");
     n.hidden = !night;
     if (night) {
@@ -1230,6 +1230,27 @@
       c.style.left = Math.round(10 + Math.random() * 60) + "%";
       c.style.top = Math.round(10 + Math.random() * 70) + "%";
     }
+  }
+  // Kitchen sensor (through Home Assistant): the same dim clock when the room has been empty a few minutes.
+  // Anything unsure keeps the screen on: no sensor, a quiet Home Assistant, no connection, or a recent touch.
+  var presence = null, presenceAt = 0, presenceTimer = null, presenceBusy = false;
+  function roomEmpty() {
+    if (!presence || presence.state !== "off" || Date.now() - presenceAt > 60000 || Date.now() - touched < 120000) return false;
+    return presence.for >= (CFG.emptyMinutes || 5) * 60 && presence.age < 15 * 60;
+  }
+  function checkPresence() {
+    if (presenceBusy) return;
+    clearTimeout(presenceTimer);
+    var tablet = Math.min(window.innerWidth, window.innerHeight) > 500, wait = 5 * 60000;
+    if (!S.code || !tablet || document.hidden) { presenceTimer = setTimeout(checkPresence, 30000); return; }
+    presenceBusy = true;
+    rpc("jarvis_presence", { p_code: S.code }).then(function (p) {
+      var was = roomEmpty();
+      presence = p; presenceAt = Date.now();
+      // Quick while the room is empty, so the screen is back as someone walks in. Rare when there's no sensor.
+      if (p) wait = p.age > 15 * 60 ? 60000 : p.state === "off" ? 3000 : 15000;
+      if (was !== roomEmpty()) nightCheck();
+    }).catch(function () { wait = 15000; }).then(function () { presenceBusy = false; presenceTimer = setTimeout(checkPresence, wait); });
   }
   document.getElementById("night").addEventListener("click", function () { wakeUntil = Date.now() + 120000; nightCheck(); });
 
@@ -1258,7 +1279,7 @@
 
   // ---------- start ----------
   window.addEventListener("hashchange", function () { var t = location.hash.slice(1); if (t && t !== S.tab && isTab(t)) { S.tab = t; render(); } });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshAll(); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { refreshAll(); checkPresence(); } });
   render();
   refreshAll();
   setInterval(loadData, 30000);
@@ -1275,4 +1296,5 @@
   setInterval(function () { if (Date.now() - started > 6 * 3600000 && Date.now() - S.dataAt < 120000 && Date.now() - touched > 180000) location.reload(); }, 60000);
   window.addEventListener("pagehide", commitUndo);
   nightCheck();
+  checkPresence();
 })();

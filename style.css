@@ -162,6 +162,8 @@ table.month tr.wk td { border-top: 2px solid #2a3038; }
 #sweep { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; z-index: 50; }
 #sweep.on { opacity: 1; }
 #night { position: fixed; inset: 0; background: #000; z-index: 40; }
+#night:not([hidden]) { animation: dimin 1.2s ease; }
+@keyframes dimin { from { opacity: 0; } }
 #nightclock { position: absolute; font-size: 48px; font-weight: 700; color: #3c424a; transition: left 3s ease, top 3s ease; }
 
 /* Medium screens: tabs drop to their own row under the clock and weather */
