@@ -1274,11 +1274,16 @@
     if (!presence || presence.state !== "off" || Date.now() - presenceAt > 60000 || Date.now() - touched < 120000) return false;
     return presence.for >= (CFG.emptyMinutes || 5) * 60 && presence.age < 15 * 60;
   }
+  // Only the kitchen tablet listens: a large Android touch screen. Its Chrome may call itself desktop Linux, so that counts too.
+  function kitchenTablet() {
+    var ua = navigator.userAgent + " " + navigator.platform;
+    return navigator.maxTouchPoints > 0 && /Android|Linux/.test(ua) && !/Mac|iP(ad|hone)|Windows|CrOS/.test(ua) && Math.min(window.innerWidth, window.innerHeight) > 500;
+  }
   function checkPresence() {
     if (presenceBusy) return;
     clearTimeout(presenceTimer);
-    var tablet = Math.min(window.innerWidth, window.innerHeight) > 500, wait = 5 * 60000;
-    if (!S.code || !tablet || document.hidden) { presenceTimer = setTimeout(checkPresence, 30000); return; }
+    var wait = 5 * 60000;
+    if (!S.code || !kitchenTablet() || document.hidden) { presenceTimer = setTimeout(checkPresence, 30000); return; }
     presenceBusy = true;
     rpc("jarvis_presence", { p_code: S.code }).then(function (p) {
       var was = roomEmpty();
