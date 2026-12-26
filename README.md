@@ -23,7 +23,7 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - 10 PM to 6 AM only a dim, wandering clock shows. A tap wakes the page for 2 minutes.
 - The page reloads itself every 6 hours.
 - Add `?awake` to the address to skip night mode when testing.
-- Kitchen sensor (optional): Home Assistant reports the room through `jarvis_presence_set`, and tablets dim to the clock after `emptyMinutes` (config.js). If reports stop for 15 minutes, the screen stays on. The token is in jarvis_config `presence_token`.
+- Kitchen sensor (optional): Home Assistant reports the room through `jarvis_presence_set`, and tablets dim to the clock after `emptyMinutes` (config.js). If reports stop for 15 minutes, the screen stays on. Home Assistant holds the token; jarvis_config `presence_token_sha256` holds only its fingerprint.
 
 ## Today extras
 

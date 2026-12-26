@@ -1,11 +1,11 @@
 -- Kitchen presence: Home Assistant reports the room as occupied (on) or empty (off), and the tablet dims when it's empty.
--- The token lives in jarvis_config 'presence_token'. It can only set this one value.
+-- Home Assistant keeps the token; jarvis_config 'presence_token_sha256' holds only its SHA-256 (hex). It can only set this one value.
 create or replace function public.jarvis_presence_set(p_token text, p_state text)
 returns void language plpgsql security definer set search_path to 'public' as $$
 declare t text; s text; old jsonb;
 begin
-  select value into t from public.jarvis_config where key = 'presence_token';
-  if coalesce(t, '') = '' or p_token is distinct from t then raise exception 'locked'; end if;
+  select value into t from public.jarvis_config where key = 'presence_token_sha256';
+  if coalesce(t, '') = '' or encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex') is distinct from t then raise exception 'locked'; end if;
   s := case lower(coalesce(p_state, '')) when 'on' then 'on' when 'off' then 'off' else 'unknown' end;
   select value into old from public.jarvis_cache where key = 'presence';
   insert into public.jarvis_cache (key, value, updated_at)
