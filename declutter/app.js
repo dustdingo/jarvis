@@ -57,7 +57,7 @@
   }
   function busy() { // don't redraw under someone who is typing
     var a = document.activeElement;
-    return sheet.open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    return sheet.open || /^#arrange/.test(location.hash) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
   function load() {
     if (!S.code) return Promise.resolve();
@@ -75,7 +75,7 @@
     });
   }
   function loadPlan() {
-    if (S.code && !S.plan) rpc("declutter_floor", {}).then(function (p) { S.plan = p; if (p && S.data && !busy()) render(); }).catch(function () {});
+    if (S.code && !busy()) rpc("declutter_floor", {}).then(function (p) { if (S.plan && busy()) return; S.plan = p; if (p && S.data && !busy()) render(); }).catch(function () {});
   }
   // Show the change right away, save it, then read back what the other person may have changed.
   function save(name, args) {
@@ -219,13 +219,49 @@
     });
   }
   function drawSpace(g, sp, one) {
-    pieces(sp.poly, spaceTasks(sp)).forEach(function (x) {
+    if (placed(sp.room)) g.append(svg("polygon", { points: pts(sp.poly), class: "floor" }));
+    else drawPieces(g, sp.poly, spaceTasks(sp), one);
+  }
+  function drawPieces(g, poly, list, one) {
+    pieces(poly, list).forEach(function (x) {
       var el = svg("polygon", { points: pts(x.p), class: "pc" + (x.t.done_at ? " on" : "") + (x.t.done_at && x.t.id === S.glow ? " glow" : "") });
       el.append(svg("title", {}, where(x.t) + ": " + x.t.title + (x.t.done_at ? " (done)" : "")));
       if (one) el.addEventListener("click", function () { edit(x.t); });
       g.append(el);
     });
   }
+  // Once someone has shown where a room's sections are, they are drawn there instead of as even pieces.
+  function bounds(p) {
+    var xs = p.map(function (q) { return q[0]; }), ys = p.map(function (q) { return q[1]; }), x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
+    return [x, y, Math.max.apply(null, xs) - x, Math.max.apply(null, ys) - y];
+  }
+  function spacesOf(id) { return [].concat.apply([], S.plan.floors.map(function (f) { return f.spaces; })).filter(function (s) { return s.room === id; }); }
+  function placed(id) { return S.plan.spots && S.plan.spots[id]; }
+  function sections(id) { // a shelf or dresser is one section; loose tasks ("Desk", "Pantry") are one each
+    var out = [], by = {}, saved = placed(id) || {}, sps = spacesOf(id), name = room(id).name.toLowerCase();
+    S.data.tasks.forEach(function (t) {
+      if (t.room !== id || !onMap(t)) return;
+      var loose = !t.grp || t.grp.toLowerCase() === name || /^(Cabinets|Added later)/.test(t.grp), k = loose ? t.id : t.grp;
+      if (!by[k]) out.push(by[k] = { key: k, name: loose ? t.title : t.grp, tasks: [] });
+      by[k].tasks.push(t);
+    });
+    var open = sps.filter(function (s) { return !s.pick; }).sort(function (a, b) { return area(b.poly) - area(a.poly); })[0] || sps[0], groups = [];
+    out.forEach(function (o) {
+      var sp = sps.filter(function (s) { return (s.pick || []).some(function (k) { return k === o.name; }); })[0] || open;
+      var g = groups.filter(function (x) { return x.sp === sp; })[0];
+      if (!g) groups.push(g = { sp: sp, list: [] });
+      g.list.push(o);
+    });
+    groups.forEach(function (g) { // anything not placed yet waits in a tidy grid
+      var b = bounds(g.sp.poly), cols = Math.min(g.list.length, Math.max(1, Math.round(Math.sqrt(g.list.length * b[2] / b[3])))), rows = Math.ceil(g.list.length / cols), cw = b[2] / cols, ch = b[3] / rows;
+      g.list.forEach(function (o, i) {
+        o.r = saved[o.key] || [b[0] + cw * (i % cols + .15), b[1] + ch * (Math.floor(i / cols) + .15), cw * .7, ch * .7];
+      });
+    });
+    return out;
+  }
+  function box4(r) { return [[r[0], r[1]], [r[0] + r[2], r[1]], [r[0] + r[2], r[1] + r[3]], [r[0], r[1] + r[3]]]; }
+  function drawSections(to, id, one) { var g = svg("g", { class: "at" }); to.append(g); sections(id).forEach(function (o) { drawPieces(g, box4(o.r), o.tasks, one); }); }
   function house() {
     if (!S.plan) return null;
     var box = h("div", { class: "house" });
@@ -240,6 +276,11 @@
         g.addEventListener("click", function () { location.hash = "room/" + sp.room; });
         drawSpace(g, sp);
         el.append(g);
+      });
+      Object.keys(names).filter(placed).forEach(function (id) {
+        var all = S.data.tasks.filter(function (t) { return t.room === id && onMap(t); }), g = svg("g", { class: "spot" + (all.length && done(all) === all.length ? " full" : "") });
+        g.addEventListener("click", function () { location.hash = "room/" + id; });
+        drawSections(g, id); el.append(g);
       });
       el.append(svg("path", { d: f.walls, class: "wall", "fill-rule": "evenodd" }));
       f.spaces.forEach(function (sp) {
@@ -264,7 +305,89 @@
     var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys), w = Math.max.apply(null, xs) - x, ht = Math.max.apply(null, ys) - y;
     var el = svg("svg", { viewBox: [x - .3, y - .3, w + .6, ht + .6].join(" "), role: "img", class: "one", "aria-label": room(id).name + " floor plan. Green pieces are done." });
     sps.forEach(function (s) { drawSpace(el, s, true); el.append(svg("polygon", { points: pts(s.poly), class: "edge" })); });
-    return h("figure", { class: "onebox" }, el, h("figcaption", { text: "Each piece is one task" }));
+    if (placed(id)) drawSections(el, id, true);
+    return h("figure", { class: "onebox" }, el, h("figcaption", {}, "Each piece is one task. ", h("a", { href: "#arrange/" + id, text: placed(id) ? "Move things" : "Show where things are" })));
+  }
+  function arrangePage(r) { // drag each section to its real spot; every change saves itself
+    var list = sections(r.id), sps = spacesOf(r.id), floor = S.plan.floors.filter(function (f) { return f.spaces.indexOf(sps[0]) >= 0; })[0];
+    var b = bounds([].concat.apply([], sps.map(function (s) { return s.poly; }))), M = 1, big = Math.max(b[2], b[3] * .8) * .055, sel = list[0], timer;
+    var el = svg("svg", { viewBox: [b[0] - M, b[1] - M, b[2] + 2 * M, b[3] + 2 * M].join(" "), class: "arrange", role: "group", "aria-label": r.name + " floor plan" });
+    var layer = svg("g", {}), names = h("div", { class: "names" });
+    sps.forEach(function (s) { el.append(svg("polygon", { points: pts(s.poly), class: "floor" })); });
+    el.append(svg("path", { d: floor.walls, class: "wall", "fill-rule": "evenodd" }), layer);
+    function snap(n) { return Math.round(n * 4) / 4; }
+    function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+    function put(o, x, y, w, d) {
+      w = clamp(snap(w), .75, b[2]); d = clamp(snap(d), .75, b[3]);
+      o.r = [clamp(snap(x), b[0], b[0] + b[2] - w), clamp(snap(y), b[1], b[1] + b[3] - d), w, d].map(function (n) { return +n.toFixed(2); });
+    }
+    function send() {
+      clearTimeout(timer); timer = null;
+      rpc("declutter_spots_set", { p_room: r.id, p_spots: S.plan.spots[r.id] }).catch(function () { say("That didn't save. Check your connection, then try again.", [["Try again", send]]); });
+    }
+    function keep() {
+      var m = {}; list.forEach(function (o) { m[o.key] = o.r; });
+      S.plan.spots = S.plan.spots || {}; S.plan.spots[r.id] = m;
+      clearTimeout(timer); timer = setTimeout(send, 500);
+    }
+    document.addEventListener("visibilitychange", function () { if (document.hidden && timer) send(); });
+    function pick(o) { sel = o; draw(); }
+    function drag(e, o, size) {
+      e.preventDefault(); if (sel !== o) pick(o);
+      var m = el.getScreenCTM().inverse(), s = o.r.slice(), x0 = e.clientX, y0 = e.clientY, moved = false;
+      function move(v) {
+        if (v.pointerId !== e.pointerId) return;
+        var dx = (v.clientX - x0) * m.a, dy = (v.clientY - y0) * m.d; moved = true;
+        if (size) put(o, s[0], s[1], Math.min(s[2] + dx, b[0] + b[2] - s[0]), Math.min(s[3] + dy, b[1] + b[3] - s[1])); else put(o, s[0] + dx, s[1] + dy, s[2], s[3]);
+        draw();
+      }
+      function up(v) {
+        if (v.pointerId !== e.pointerId) return;
+        removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+        if (moved) keep();
+      }
+      addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    }
+    function nudge(e) {
+      var d = { ArrowLeft: [-.25, 0], ArrowRight: [.25, 0], ArrowUp: [0, -.25], ArrowDown: [0, .25] }[e.key], q = sel.r;
+      if (!d) return;
+      e.preventDefault();
+      if (e.shiftKey) put(sel, q[0], q[1], q[2] + d[0], q[3] + d[1]); else put(sel, q[0] + d[0], q[1] + d[1], q[2], q[3]);
+      draw(); keep();
+    }
+    function draw() {
+      layer.replaceChildren();
+      list.filter(function (o) { return o !== sel; }).concat(sel).forEach(function (o) { // the picked one goes on top
+        var q = o.r, on = o === sel, g = svg("g", { class: "sec" + (on ? " sel" : "") });
+        g.append(svg("rect", { x: q[0], y: q[1], width: q[2], height: q[3] }), svg("text", { x: q[0] + q[2] / 2, y: q[1] + q[3] / 2 + big * .36, "font-size": big }, String(list.indexOf(o) + 1)));
+        g.addEventListener("pointerdown", function (e) { drag(e, o); });
+        layer.append(g);
+        if (on) {
+          var c = svg("g", { class: "grip" }), cx = q[0] + q[2], cy = q[1] + q[3];
+          c.append(svg("circle", { cx: cx, cy: cy, r: big * 1.1, class: "hit" }), svg("circle", { cx: cx, cy: cy, r: big * .42 }));
+          c.addEventListener("pointerdown", function (e) { e.stopPropagation(); drag(e, o, true); });
+          layer.append(c);
+        }
+      });
+      if (names.children.length) [].forEach.call(names.children, function (n, i) { n.setAttribute("aria-pressed", String(list[i] === sel)); });
+    }
+    list.forEach(function (o, i) {
+      names.append(h("button", { type: "button", class: "chip", "aria-pressed": "false", onclick: function () { pick(o); }, onkeydown: function (e) { if (sel === o) nudge(e); } }, h("b", { text: i + 1 }), " " + o.name));
+    });
+    draw();
+    var at = S.data.rooms.indexOf(r), next = S.data.rooms[at + 1];
+    return h("div", {}, h("a", { class: "back", href: "#room/" + r.id, text: "Back to " + r.name }), h("h2", { style: "font-size:44px;margin-top:4px", text: "Where things are" }),
+      h("p", { class: "lead", text: "Drag each number to its spot in the " + r.name + ". Pull the round corner to change its size. It saves as you go." }),
+      h("div", { class: "arr" }, el, h("div", {}, names,
+        h("div", { class: "row", style: "margin-top:18px" },
+          h("button", { type: "button", class: "btn alt", text: "Turn it", onclick: function () { var q = sel.r; put(sel, q[0] + (q[2] - q[3]) / 2, q[1] + (q[3] - q[2]) / 2, q[3], q[2]); draw(); keep(); } }),
+          twice("Start over", "Tap again to start over", "btn alt", function () {
+            clearTimeout(timer); timer = null;
+            if (S.plan.spots) delete S.plan.spots[r.id];
+            rpc("declutter_spots_set", { p_room: r.id, p_spots: null }).catch(function () { say("That didn't save. Check your connection and try again."); });
+            render();
+          }),
+          h("a", { class: "btn", href: next ? "#arrange/" + next.id : "#house", text: next ? "Next: " + next.name : "See the house" })))));
   }
 
   // ---------- pages ----------
@@ -304,7 +427,8 @@
   }
   function housePage() {
     var map = house();
-    return map ? h("div", { class: "housepage" }, h("section", {}, h("h2", { text: "Turn the house green" }), h("p", { class: "sub", text: "Every finished task fills in a piece. Tap a room to open it." }), map), rooms()) : rooms();
+    return map ? h("div", { class: "housepage" }, h("section", {}, h("h2", { text: "Turn the house green" }), h("p", { class: "sub", text: "Every finished task fills in a piece. Tap a room to open it." }), map,
+      h("a", { class: "btn alt", style: "margin-top:16px", href: "#arrange/" + S.data.rooms[0].id, text: "Show where things are" })), rooms()) : rooms();
   }
   function roomPage(r) {
     var wide = matchMedia("(min-width: 760px)").matches;
@@ -391,11 +515,12 @@
       app.replaceChildren(h("main", { class: "gate" }, h("div", {}, h("h1", { text: "Declutter 2027" }), h("p", { role: "status", text: S.offline ? "Can't reach the list right now. Trying again." : "Opening the list." }))));
       return;
     }
-    var r = page === "room" && room(path[1]);
-    if (page === "room" && !r) page = "house";
+    var r = /^(room|arrange)$/.test(page) && room(path[1]);
+    if (page === "arrange" && r && (!S.plan || !spacesOf(r.id).length || !sections(r.id).length)) page = "room";
+    if (/^(room|arrange)$/.test(page) && !r) page = "house";
     var n = done(S.data.tasks), of = S.data.tasks.length;
-    var body = page === "room" ? roomPage(r) : page === "house" ? housePage() : page === "year" ? year() : page === "sell" ? selling() : week();
-    function tab(id, label) { return h("a", { href: "#" + id, "aria-current": (page === id || (id === "house" && page === "room") || (id === "week" && ["house", "room", "year", "sell"].indexOf(page) < 0)) && "page", text: label }); }
+    var body = page === "arrange" ? arrangePage(r) : page === "room" ? roomPage(r) : page === "house" ? housePage() : page === "year" ? year() : page === "sell" ? selling() : week();
+    function tab(id, label) { return h("a", { href: "#" + id, "aria-current": (page === id || (id === "house" && /^(room|arrange)$/.test(page)) || (id === "week" && ["house", "room", "arrange", "year", "sell"].indexOf(page) < 0)) && "page", text: label }); }
     app.replaceChildren(
       h("header", { class: "top" }, h("div", { class: "wrap" }, h("h1", { text: "Declutter 2027" }),
         h("button", { type: "button", class: "who", "aria-label": "Signed in as " + S.me + ". Switch person", text: S.me, onclick: function () { S.me = ""; render(); } }),

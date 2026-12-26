@@ -45,5 +45,5 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - A shared checklist for Adam and Hannah, made for phones: this week, rooms, the year, and a list of things to sell. Same family code; each phone remembers who is using it.
 - Tables and functions: `supabase/migrations/015_declutter.sql`. The rooms, tasks, tips and floor plan live only in the database, never in this public repo.
 - `declutter_tasks.things_id` is the matching to-do in Things. The page can't check it off there; Claude can.
-- The House page draws the floor plan. Each room is cut into even pieces, one per task, and a piece turns green when its task is done.
+- The House page draws the floor plan. Each room is cut into even pieces, one per task, and a piece turns green when its task is done. "Show where things are" lets someone drag each section to its real spot (`016_declutter_spots.sql`); that room is then drawn from those spots.
 - Jarvis shows only the coming rooms ("Declutter: Garage") in Tomorrow, Coming up and The week ahead, read from `declutter_ahead`.
