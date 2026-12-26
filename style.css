@@ -297,14 +297,14 @@ table.month.editing td.lc .pill { border-width: 2px; color: var(--ink); }
   table.month td { padding: 6px 4px; font-size: 16px; }
 }
 
-/* Family photo: fills whatever room the middle column has left on the tablet */
+/* Family photo: fills whatever room its column has left on the tablet */
 .card.photo { padding: 0; overflow: hidden; position: relative; }
 .card.photo .pbg { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(24px) brightness(.35); }
 .card.photo img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; opacity: .92; }
 @media (min-width: 1100px) and (max-height: 820px) {
   .card.photo { flex: none; }
 }
-@media not all and (min-width: 1100px) and (max-height: 820px) { .card.photo img { height: 320px; } }
+@media not all and (min-width: 1100px) and (max-height: 820px) { .card.photo { aspect-ratio: var(--r); max-height: 320px; width: 100%; } }
 
 /* Morning: bigger lunch word, and the verse across the bottom */
 .kidm .lw { font-size: 24px; padding: 12px 22px; border-radius: 12px; border-width: 2px; min-width: 132px; text-align: center; }

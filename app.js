@@ -669,14 +669,14 @@
     var p = S.photos[Math.floor(Date.now() / 60000) % S.photos.length];
     // The whole photo, never cropped; a dim, blurred copy fills the leftover edges.
     var src = p.u + "=w1000-h800";
-    return h("section", { cls: "card photo", "data-ratio": String(p.h && p.w ? p.h / p.w : 0.75) }, [h("div", { cls: "pbg", style: "background-image:url('" + src + "')" }), h("img", { src: src, alt: "" })]);
+    return h("section", { cls: "card photo", style: "--r:" + (p.h && p.w ? p.w / p.h : 4 / 3), "data-ratio": String(p.h && p.w ? p.h / p.w : 0.75) }, [h("div", { cls: "pbg", style: "background-image:url('" + src + "')" }), h("img", { src: src, alt: "" })]);
   }
   function viewWeekend() {
     var t = today(), days = [t];
     if (dow(t) === 6) days.push(addDays(t, 1));
     return h("div", { cls: "stack" }, [alerts()].filter(Boolean).concat([h("div", { cls: "grid3" }, [
-      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard()]),
-      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true, notes: true }), dinnerCard(days), photoCard()]),
+      h("div", { cls: "col c-wx" }, [todoCard(), readyCard(), countdownCard(), verseCard(), photoCard()]),
+      h("div", { cls: "col c-lunch" }, [plansCard(dow(t) === 6 ? "This weekend" : "Today's plans", days, null, { next: true, notes: true }), dinnerCard(days)]),
       h("div", { cls: "col c-plans" }, [weekAheadCard(days)])
     ])]));
   }
@@ -1226,7 +1226,9 @@
     var day = grid.classList.contains("daygrid"); // the day view saves the photo a place first
     if (!day) placeFloats();
     if (photo) {
-      var spot = day && left(cols[1]) >= GOOD ? cols[1] : emptiest();
+      // Day view: the middle column. Weekends and days off: the left one, the same as in a browser.
+      var home = day ? cols[1] : grid.classList.contains("grid3") ? cols[0] : null;
+      var spot = home && left(home) >= (day ? GOOD : 170) ? home : emptiest();
       if (!evening) trimRows(spot, ".days .ev", 2, function (c) { return left(c) < GOOD; });
       if (left(spot) >= 170) {
         photo.style.height = Math.floor(Math.min(left(spot), spot.clientWidth * +photo.getAttribute("data-ratio"))) + "px";
