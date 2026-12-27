@@ -57,7 +57,7 @@
   }
   function busy() { // don't redraw under someone who is typing
     var a = document.activeElement;
-    return sheet.open || /^#arrange/.test(location.hash) || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    return sheet.open || !!app.querySelector(".arrange") || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   }
   function load() {
     if (!S.code) return Promise.resolve();
@@ -75,7 +75,7 @@
     });
   }
   function loadPlan() {
-    if (S.code && !busy()) rpc("declutter_floor", {}).then(function (p) { if (S.plan && busy()) return; S.plan = p; if (p && S.data && !busy()) render(); }).catch(function () {});
+    if (S.code && !(S.plan && busy())) rpc("declutter_floor", {}).then(function (p) { if (S.plan && busy()) return; S.plan = p; if (p && S.data && !busy()) render(); }).catch(function () {});
   }
   // Show the change right away, save it, then read back what the other person may have changed.
   function save(name, args) {
