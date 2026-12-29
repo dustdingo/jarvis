@@ -9,6 +9,7 @@
     all: localStorage.getItem("declutter_all") === "1",
     data: null, plan: null, good: "null", err: "", offline: false, pick: null
   };
+  if (self !== top) document.documentElement.classList.add("jarvis"); // inside Jarvis's Declutter tab: dark, no title bar
   var writes = 0, version = 0, toastTimer;
 
   // ---------- small helpers ----------
@@ -36,7 +37,8 @@
   function long(s) { return fmt(s, { weekday: "long", month: "long", day: "numeric" }); }
   function room(id) { return S.data.rooms.filter(function (r) { return r.id === id; })[0]; }
   function done(list) { return list.filter(function (t) { return t.done_at; }).length; }
-  function mine(t) { return S.all || t.owner === "Shared" || t.owner === S.me; }
+  function who() { return S.me === "Both" ? null : S.me; } // a shared screen doesn't know who tapped
+  function mine(t) { return S.all || !who() || t.owner === "Shared" || t.owner === S.me; }
   function where(t) { // "Garage large shelving", "Kitchen", "Adam's dresser"
     var r = room(t.room).name;
     return !t.grp || /^(Cabinets|Late fall|Added later)/.test(t.grp) ? r : t.grp;
@@ -46,7 +48,7 @@
   function rpc(name, args) {
     args.p_code = S.code;
     return fetch(CFG.url + "/rest/v1/rpc/" + name, {
-      method: "POST", headers: { apikey: CFG.key, "Content-Type": "application/json" }, body: JSON.stringify(args)
+      method: "POST", headers: { apikey: CFG.key, "Content-Type": "application/json" }, body: JSON.stringify(args), keepalive: true // finishes even if the page closes
     }).then(function (r) {
       return r.text().then(function (t) {
         var b = t ? JSON.parse(t) : null;
@@ -88,14 +90,14 @@
     });
   }
   function setDone(t, on) {
-    t.done_at = on ? new Date().toISOString() : null; t.done_by = on ? S.me : null;
+    t.done_at = on ? new Date().toISOString() : null; t.done_by = on ? who() : null;
     if (on) {
       var rest = S.data.tasks.filter(function (x) { return x.room === t.room && onMap(x) && !x.done_at; }), acts = [["Undo", function () { setDone(find(t.id) || t, false); }]];
       S.glow = t.id;
       if (S.plan && location.hash !== "#house") acts.push(["See the house", function () { location.hash = "house"; }]);
       say(rest.length || !onMap(t) ? "Done: " + t.title : room(t.room).name + " is all done!", acts);
     }
-    save("declutter_done", { p_id: t.id, p_done: on, p_who: S.me });
+    save("declutter_done", { p_id: t.id, p_done: on, p_who: who() });
   }
   function find(id) { return S.data.tasks.filter(function (t) { return t.id === id; })[0]; }
   function patch(t, p) { Object.assign(t, p); return save("declutter_task_set", { p_id: t.id, p_patch: p }); }
@@ -140,6 +142,7 @@
   }
   function bar(n, of) { var i = h("i"); i.style.width = (of ? n / of * 100 : 0) + "%"; return h("span", { class: "bar" }, i); }
   function filter() {
+    if (!who()) return null; // a shared screen always shows everyone's
     function chip(label, all) {
       return h("button", { type: "button", class: "chip", "aria-pressed": String(S.all === all), "data-k": "f" + all, text: label, onclick: function () {
         S.all = all; S.pick = null; localStorage.setItem("declutter_all", all ? "1" : "0"); render();
@@ -331,6 +334,7 @@
       clearTimeout(timer); timer = setTimeout(send, 500);
     }
     document.addEventListener("visibilitychange", function () { if (document.hidden && timer) send(); });
+    addEventListener("pagehide", function () { if (timer) send(); });
     function pick(o) { sel = o; draw(); }
     function drag(e, o, size) {
       e.preventDefault(); if (sel !== o) pick(o);
@@ -483,7 +487,7 @@
         e.preventDefault(); var v = item.value.trim(); if (!v) return;
         item.value = ""; item.blur();
         S.data.sell.push({ id: "new", item: v, sold_at: null });
-        save("declutter_sell_add", { p_item: v, p_who: S.me });
+        save("declutter_sell_add", { p_item: v, p_who: who() });
       } }, h("label", {}, "Item", item), h("div", {}, h("button", { class: "btn", text: "Add" }))),
       h("div", { style: "margin-top:18px" }, open.map(sellRow))),
       sold.length > 0 && h("section", {}, h("h2", { text: "Sold" }), sold.map(sellRow)));
@@ -503,7 +507,7 @@
         } }, h("label", {}, "Family code", inp), S.err && h("p", { class: "err", role: "alert", text: S.err }), h("button", { class: "btn", text: "Open" }))));
     }
     return h("main", { class: "gate" }, h("div", {}, h("h1", { text: "Who's this?" }), h("p", { text: "You'll see your own tasks and the shared ones first." }),
-      h("div", { class: "row" }, ["Adam", "Hannah"].map(function (n) { return h("button", { type: "button", class: "btn", text: n, onclick: function () { S.me = n; S.pick = null; localStorage.setItem("declutter_me", n); render(); } }); }))));
+      h("div", { class: "row" }, ["Adam", "Hannah", "Both"].map(function (n) { return h("button", { type: "button", class: "btn", text: n === "Both" ? "Both of us (shared screen)" : n, onclick: function () { S.me = n; S.pick = null; localStorage.setItem("declutter_me", n); render(); } }); }))));
   }
 
   var shown = null;
@@ -523,7 +527,7 @@
     function tab(id, label) { return h("a", { href: "#" + id, "aria-current": (page === id || (id === "house" && /^(room|arrange)$/.test(page)) || (id === "week" && ["house", "room", "arrange", "year", "sell"].indexOf(page) < 0)) && "page", text: label }); }
     app.replaceChildren(
       h("header", { class: "top" }, h("div", { class: "wrap" }, h("h1", { text: "Declutter 2027" }),
-        h("button", { type: "button", class: "who", "aria-label": "Signed in as " + S.me + ". Switch person", text: S.me, onclick: function () { S.me = ""; render(); } }),
+        h("button", { type: "button", class: "who", "aria-label": "Signed in as " + S.me + ". Switch person", text: who() || "Both of us", onclick: function () { S.me = ""; render(); } }),
         h("div", { class: "prog" }, bar(n, of), n + " of " + of + " done"))),
       S.offline ? h("div", { class: "stale" }, h("div", { class: "wrap", text: "Can't reach the list right now. This may be out of date." })) : "",
       h("nav", { class: "tabs", "aria-label": "Pages" }, tab("week", "This week"), tab("house", "House"), tab("year", "Year"), tab("sell", "Sell")),
