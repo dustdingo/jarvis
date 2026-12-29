@@ -9,7 +9,7 @@
   var KID_COLOR = { Zelda: "var(--zelda)", Lily: "var(--lily)", Titus: "var(--titus)" };
   var WHO_COLOR = { adam: "var(--adam)", hannah: "var(--hannah)" };
   var KID_IMG = { Zelda: "img/zelda.jpg", Lily: "img/lily.jpg", Titus: "img/titus.jpg" };
-  var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["chores", "Chores"]];
+  var TABS = [["today", "Today"], ["hannah", "Hannah"], ["adam", "Adam"], ["chores", "Chores"], ["declutter", "Declutter"]];
   var MENU = [["added", "Just added"], ["plan", "Plan"]]; // behind the menu button, so they aren't top of mind
   function isTab(name) { return TABS.concat(MENU).some(function (t) { return t[0] === name; }); }
   var SUBTABS = [["lunch", "Meals and coming up"], ["lists", "Add by hand"]];
@@ -1119,6 +1119,17 @@
     return choreFrame;
   }
 
+  var declutterFrame = null;
+  function viewDeclutter() {
+    if (!declutterFrame) {
+      declutterFrame = h("iframe", { cls: "chores-frame", src: "declutter/", title: "Declutter 2027" });
+      declutterFrame.addEventListener("load", function () { // using the page in here counts as using the tablet
+        try { ["pointerdown", "keydown", "input", "scroll"].forEach(function (e) { declutterFrame.contentDocument.addEventListener(e, touch, { passive: true, capture: true }); }); } catch (e) { /* not loaded */ }
+      });
+    }
+    return declutterFrame;
+  }
+
   function viewGate() {
     var input = h("input", { type: "text", placeholder: "Family code", maxlength: "12", autocomplete: "off", onkeydown: function (e) { if (e.key === "Enter") go(); } });
     function go() {
@@ -1135,7 +1146,7 @@
   }
 
   // ---------- render ----------
-  function goTab(name) { S.menu = false; S.tab = name; location.hash = name; render(); window.scrollTo(0, 0); }
+  function goTab(name) { if (S.tab === "declutter" && name !== "declutter") setTimeout(loadDeclutter, 1500); S.menu = false; S.tab = name; location.hash = name; render(); window.scrollTo(0, 0); }
   document.addEventListener("click", function (e) { if (S.menu && !e.target.closest(".burgerbox")) { S.menu = false; renderTabs(); } });
   function renderTabs() {
     var nav = document.getElementById("tabs");
@@ -1181,6 +1192,7 @@
     else if (S.tab === "adam") next = viewPerson("adam", "Adam");
     else if (S.tab === "hannah") next = viewPerson("hannah", "Hannah");
     else if (S.tab === "chores") next = viewChores();
+    else if (S.tab === "declutter") next = viewDeclutter();
     else if (S.tab === "added") next = viewAdded();
     else if (S.tab.slice(0, 4) === "kid:") next = viewKid(S.tab.slice(4));
     else next = viewToday();
