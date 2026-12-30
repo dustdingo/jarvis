@@ -245,6 +245,36 @@
     var list = feed(name).events.filter(function (e) { return e.date === day && !off.some(function (re) { return re.test(e.title); }); });
     return name === "family" ? list.concat(addedEvents(day)).sort(byTime) : list;
   }
+  // One event on two calendars (both parents put "Ice skating" on theirs) becomes one entry.
+  // Same event: same title, ignoring capitals and punctuation, at times that overlap. list and result: [{ e, who }].
+  function sameTitle(t) { return t.toLowerCase().replace(/['\u2018\u2019]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim() || t; }
+  function overlaps(a, b) {
+    if (a.allDay || b.allDay || a.start === b.start) return true;
+    return a.start < b.start ? (a.end || a.start) > b.start : (b.end || b.start) > a.start;
+  }
+  function mergeShared(list) {
+    var out = [];
+    list.forEach(function (x) {
+      var m = out.filter(function (y) {
+        if (sameTitle(y.e.title) !== sameTitle(x.e.title)) return false;
+        // On one calendar, the same title at another time is a second event.
+        return y.from.indexOf(x.who) >= 0 ? y.e.allDay === x.e.allDay && y.e.start === x.e.start : overlaps(y.e, x.e);
+      })[0];
+      if (!m) { out.push({ e: x.e, who: x.who, from: [x.who] }); return; }
+      if (m.from.indexOf(x.who) < 0) m.from.push(x.who);
+      if (m.who === "adam" && x.who === "hannah") m.who = "both";
+      var keep = betterTime(x.e, m.e) ? x.e : m.e, other = keep === x.e ? m.e : x.e;
+      m.e = keep.location || !other.location ? keep : Object.assign({}, keep, { location: other.location });
+    });
+    return out;
+  }
+  // Which copy's time to show: a set time beats all day, then the earlier start, but a start before 5 AM
+  // is taken as a slip (1 AM for 1 PM) when the other copy has a daytime one.
+  function betterTime(a, b) {
+    if (a.allDay || b.allDay) return !a.allDay;
+    var an = a.start < "05:00", bn = b.start < "05:00";
+    return an !== bn ? bn : a.start < b.start;
+  }
   // Weekly plans (violin on Tuesdays) meet the calendars by topic, the first real word of the title.
   function topicRe(n) {
     if (!n.weekdays || PICKUP.test(n.title)) return null;
@@ -298,15 +328,11 @@
   // Calendar events about one kid (any calendar, title mentions the kid's name), and pickups ("Pickup ...").
   var FEEDS_ALL = ["kids", "family", "hannah", "adam"];
   function calFor(day, test) {
-    var seen = {}, out = [];
+    var out = [];
     FEEDS_ALL.forEach(function (f) {
-      eventsOn(f, day).forEach(function (e) {
-        if (e.allDay || !test(e)) return;
-        var key = e.title.toLowerCase() + e.start;
-        if (seen[key]) return; seen[key] = 1; out.push(e);
-      });
+      eventsOn(f, day).forEach(function (e) { if (!e.allDay && test(e)) out.push({ e: e, who: f }); });
     });
-    return out.sort(function (a, b) { return a.start.localeCompare(b.start); });
+    return mergeShared(out).map(function (x) { return x.e; }).sort(function (a, b) { return a.start.localeCompare(b.start); });
   }
   var PICKUP = /^pick\s*-?\s*up\b/i;
   // A parent's own errand ("Pick up dry cleaning") is not a school pickup: the title has to name a kid,
@@ -366,6 +392,7 @@
     var kids = (S.data && S.data.kids) || [];
     var k = kids.filter(function (x) { return new RegExp("\\b" + x.name + "\\b", "i").test(e.title); })[0];
     if (k) return { name: k.name, color: KID_COLOR[k.name] };
+    if (feedName === "both") return { name: "Adam and Hannah", color: "var(--everyone)" };
     if (WHO_COLOR[feedName]) return { name: feedName === "adam" ? "Adam" : "Hannah", color: WHO_COLOR[feedName] };
     return { name: "Everyone", color: "var(--everyone)" };
   }
@@ -569,17 +596,15 @@
   function plansCard(title, days, skip, opts) {
     var body = [];
     days.forEach(function (d) {
-      var evs = [], seen = {};
+      var evs = [];
       ["kids", "family", "adam", "hannah"].forEach(function (f) {
         eventsOn(f, d).forEach(function (e) {
           if (e.allDay && SPECIAL.test(e.title)) return;
-          if (skip && skip(e)) return;
           if (isPickup(e.title) && /\b(club|school)\b/i.test(e.title) && !schoolDay(d)) return; // a weekly club pickup during a break
-          var key = e.title.toLowerCase() + (e.start || "");
-          if (seen[key]) return; seen[key] = 1;
           evs.push({ e: e, who: f });
         });
       });
+      evs = mergeShared(evs).filter(function (x) { return !(skip && skip(x.e)); });
       evs.sort(function (a, b) { return byTime(a.e, b.e); });
       if (days.length > 1) body.push(h("div", { cls: "dayhead", text: dayLabel(d) }));
       var fg = opts && opts.notes ? forgetList(d) : [], acts = opts && opts.notes ? noteActs(d) : [];
