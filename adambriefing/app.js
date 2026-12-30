@@ -208,14 +208,16 @@ function model() {
     p.key = (paused) => !paused && p.due ? "0" + p.due : "1" + (p.note || "9999"); });
 
   // neglected: open tasks, and nothing finished for two weeks
-  const last = {}; (th.done || []).forEach((x) => { const c = cur.find((q) => (q.thx && x.p && q.thx.test(x.p)) || (q.tkx && q.tkx.test(x.n))); if (skip && x.p && skip.test(x.p)) return; if (!x.a && !c) return; const k = c ? c.k : areaOf(x.a); if (!last[k] || x.at > last[k]) last[k] = x.at; });
+  const last = {}; (th.done || []).forEach((x) => { const c = cur.find((q) => (q.thx && x.p && q.thx.test(x.p)) || (q.tkx && q.tkx.test(x.n))); if (skip && x.p && skip.test(x.p)) return; const k = c ? c.k : areaOf(x.a || x.p); if (!last[k] || x.at > last[k]) last[k] = x.at; });
   const reach = th.doneFrom && gap(th.doneFrom, today) >= NEGLECT, fin = new Set(all.filter((x) => done[x.id]).map((x) => x.k));
   const attn = (k) => k !== "daily" && reach && open(k).length > 0 && !fin.has(k) && (!last[k] || gap(last[k], today) >= NEGLECT);
 
+  // A short task name for a Muse item: its first sentence, without anything in parentheses.
+  const muName = (tx, i) => shorten((i > 12 ? tx.slice(0, i) : tx).replace(/\s*\([^)]*\)/g, "").split(/[.](\s|$)/)[0].trim(), 80);
   // Muse and opportunities. An item that was handled stays handled when the morning run rewords it.
   const words = (s) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 3)), seen = Object.keys(mus).filter((x) => x[0] === "m").map((x) => words(x.slice(2)));
   const like = (s) => { const a = words(s); return seen.some((b) => { let n = 0; a.forEach((w) => { if (b.has(w)) n++; }); return n / Math.max(1, Math.min(a.size, b.size)) >= 0.6; }); };
-  const role = (r) => r ? areaOf(r) : "personal", mz = (x, idea) => { const tx = x.text, i = tx.search(/[:.](\s|$)/); return { t: tx, k: role(x.role), when: x.logged || "", id: "m|" + tx.slice(0, 200), nm: shorten(i > 12 ? tx.slice(0, i) : tx.replace(/\.$/, ""), 80), idea }; };
+  const role = (r) => r ? areaOf(r) : "personal", mz = (x, idea) => { const tx = x.text, i = tx.search(/[:.](\s|$)/); return { t: tx, k: role(x.role), when: x.logged || "", id: "m|" + tx.slice(0, 200), nm: muName(tx, i), idea }; };
   const mu = (mo.today || {}).muse || {}, muse = (mu.notInThings || []).map((x) => mz(x, false)).concat((mu.notInVault || []).map((x) => mz(x, true))).filter((x) => !mus[x.id] && !like(x.t));
   const opp = ((mo.brief || {}).opportunities || []).map((x) => ({ k: role(x.role), t: x.title, w: x.text, nm: x.title })).concat((R.opps || []).filter((x) => !x.until || x.until >= today)).map((x) => Object.assign({ id: "o|" + x.t }, x)).filter((x, i, a) => !mus[x.id] && a.findIndex((y) => y.t === x.t) === i);
   M = { now: t, today, docs, th, mo, R, fit, fresh, rd, dv, dvT: dv.title ? title(dv.title) : "", pr, wo, TASKS, all, open, done, DAY, segs, list, attn, muse, opp, adj, mus, dec, evs, snap, failedCmds: data.cmds.filter((c) => c.status === "failed" && Date.now() - Date.parse(c.at) < 864e5) };
@@ -284,7 +286,7 @@ function vals() {
 
   // Muse and opportunities
   const act = (x) => Object.assign(look(x.k), { t: x.t, w: x.w, who: HATS[x.k].name + ", logged " + x.when, s: "Logged " + x.when, has: x.nm !== "", inT: x.nm === "", la: "Add to Things: " + x.nm, ln: (x.id[0] === "m" ? "Just keep it: " : "Dismiss: ") + x.t,
-    add: () => { const a = put("mus", x.id, "a"), b = cmd("add", { title: x.nm, k: x.k, area: HATS[x.k].full, notes: x.nm === x.t ? "" : (x.w || x.t) }); toast("Added to Things: " + x.nm, () => { a(); b(); }); }, no: () => { const u = put("mus", x.id, x.id[0] === "m" ? "k" : "x"); toast(x.id[0] === "m" ? "Kept in your notes" : "Dismissed", u); } });
+    add: () => { const a = put("mus", x.id, "a"), b = cmd("add", { title: x.nm, k: x.k, area: HATS[x.k].full, notes: x.nm === x.t ? "" : (x.w || x.t) }); toast("Added to Things: " + x.nm, () => { a(); b(); }); }, no: () => { const u = put("mus", x.id, x.id[0] === "m" ? "k" : "x"); toast(x.id[0] === "m" ? "Kept in your Muse log" : "Dismissed", u); } });
   const mu = m.muse.map((x) => Object.assign(act(x), { k: x.k, idea: x.idea })), opp = m.opp.filter((x) => x.k === pk).map(act);
 
   // week page
