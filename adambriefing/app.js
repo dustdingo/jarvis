@@ -89,7 +89,7 @@ async function rpc(name, body) {
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.status === 204 ? null : r.json();
 }
-let code = localStorage.getItem("brief_code") || "", data = null, wx = null, failed = false;
+let code = localStorage.getItem("adambriefing_code") || "", data = null, wx = null, failed = false;
 let S = { day: 0, view: "home", page: "sps", openB: null, early: false, last: null, wk: 0, pf: 0, openP: null, tw: null, ft: "read", skip: {}, pso: "date" };
 const set = (o) => { S = Object.assign({}, S, o); draw(); };
 let tm; const toast = (msg, undo) => { clearTimeout(tm); tm = setTimeout(() => set({ last: null }), 6000); set({ last: { msg, undo } }); };
@@ -367,7 +367,7 @@ function gate(why) {
   const f = $app.querySelector("form"), er = f.querySelector(".red"); if (!first && code) er.textContent = "That code didn't work."; f.elements.c.focus();
   f.onsubmit = async (e) => { e.preventDefault(); const c = f.elements.c.value.trim(); try {
     if (first) { const r = await rpc("brief_setup", { p_family: f.elements.f.value, p_new: c }); if (r.error) { er.textContent = { family: "That family code didn't work.", short: "Use at least 6 characters.", same: "Pick something different from the family code.", already_set: "A code is already set. Reload and enter it." }[r.error]; return; } }
-    code = c; localStorage.setItem("brief_code", c); load(); } catch (x) { er.textContent = "Can't connect right now. Try again."; } };
+    code = c; localStorage.setItem("adambriefing_code", c); load(); } catch (x) { er.textContent = "Can't connect right now. Try again."; } };
 }
 async function weather() { try { const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${CFG.lat}&longitude=${CFG.lon}&current=temperature_2m&daily=temperature_2m_max&temperature_unit=fahrenheit&timezone=America%2FNew_York&forecast_days=10`); if (r.ok) { wx = await r.json(); draw(); } } catch (e) { /* the page works without it */ } }
 

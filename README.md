@@ -49,7 +49,7 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - Jarvis's Declutter tab opens this same page inside Jarvis, dark and without its title bar. On a shared screen, "Both of us" shows everyone's tasks and records no name.
 - Outside that tab, Jarvis shows only the coming rooms ("Declutter: Garage") in Tomorrow, Coming up and The week ahead, read from `declutter_ahead`.
 
-## Daily briefing (`/briefing/`)
+## Daily briefing (`/adambriefing/`)
 
 - Adam's own page, for a phone, an iPad mini and an iPad Pro: Today, Week, Projects, Faith, Fitness, Time, and one page per area. It has its own code, separate from the family code. The first visit asks for the family code once and sets the new one.
 - `app.js` works out what to show. `templates/` holds one layout per screen size: `pro` from 1200 px wide, `mini` from 900, `phone` below that.

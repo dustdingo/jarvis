@@ -1,4 +1,4 @@
--- Daily briefing at /briefing/: Adam's private page. It has its own code, separate from the family code.
+-- Daily briefing at /adambriefing/: Adam's private page. It has its own code, separate from the family code.
 -- The page's words and data live only in these tables, never in this public repo.
 --   brief_doc    documents the page reads: things (from the Mac), morning, projects, rules, health, time
 --   brief_state  what was changed on the page: schedule moves, project columns, Muse items, prayers
