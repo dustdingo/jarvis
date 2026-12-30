@@ -286,7 +286,7 @@ function vals() {
 
   // Muse and opportunities
   const act = (x) => Object.assign(look(x.k), { t: x.t, w: x.w, who: HATS[x.k].name + ", logged " + x.when, s: "Logged " + x.when, has: x.nm !== "", inT: x.nm === "", la: "Add to Things: " + x.nm, ln: (x.id[0] === "m" ? "Just keep it: " : "Dismiss: ") + x.t,
-    add: () => { const a = put("mus", x.id, "a"), b = cmd("add", { title: x.nm, k: x.k, area: HATS[x.k].full, notes: x.nm === x.t ? "" : (x.w || x.t) }); toast("Added to Things: " + x.nm, () => { a(); b(); }); }, no: () => { const u = put("mus", x.id, x.id[0] === "m" ? "k" : "x"); toast(x.id[0] === "m" ? "Kept in your notes" : "Dismissed", u); } });
+    add: () => { const a = put("mus", x.id, "a"), b = cmd("add", { title: x.nm, k: x.k, area: HATS[x.k].full, notes: x.nm === x.t ? "" : (x.w || x.t) }); toast("Added to Things: " + x.nm, () => { a(); b(); }); }, no: () => { const u = put("mus", x.id, x.id[0] === "m" ? "k" : "x"); toast(x.id[0] === "m" ? "Kept in your Muse log" : "Dismissed", u); } });
   const mu = m.muse.map((x) => Object.assign(act(x), { k: x.k, idea: x.idea })), opp = m.opp.filter((x) => x.k === pk).map(act);
 
   // week page
