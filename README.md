@@ -48,3 +48,12 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - The House page draws the floor plan. Each room is cut into even pieces, one per task, and a piece turns green when its task is done. "Show where things are" lets someone drag each section to its real spot (`016_declutter_spots.sql`); that room is then drawn from those spots.
 - Jarvis's Declutter tab opens this same page inside Jarvis, dark and without its title bar. On a shared screen, "Both of us" shows everyone's tasks and records no name.
 - Outside that tab, Jarvis shows only the coming rooms ("Declutter: Garage") in Tomorrow, Coming up and The week ahead, read from `declutter_ahead`.
+
+## Daily briefing (`/briefing/`)
+
+- Adam's own page, for a phone, an iPad mini and an iPad Pro: Today, Week, Projects, Faith, Fitness, Time, and one page per area. It has its own code, separate from the family code. The first visit asks for the family code once and sets the new one.
+- `app.js` works out what to show. `templates/` holds one layout per screen size: `pro` from 1200 px wide, `mini` from 900, `phone` below that.
+- Tables and functions: `supabase/migrations/017` to `020`. Tasks, projects, names and the rules for sorting them live only in `brief_doc`, never in this public repo.
+- Things sync: `mac/things-sync.js` runs every 2 minutes on the Mac that has Things. It sends open tasks and makes the changes tapped on the page (check off, reopen, add, move a due date). It never deletes. Install with `mac/install-briefing.sh`; it asks for the briefing code and makes its own token.
+- The calendar comes from the same feed cache Jarvis uses. The morning briefing's data is picked up every 10 minutes by `briefing-morning` (pg_cron).
+- An area gets an orange "!" when it has open tasks and nothing was finished in it for 14 days (`NEGLECT` in `app.js`).
