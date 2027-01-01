@@ -65,3 +65,5 @@ sc-if,sc-for{display:contents}
 .gate .pill{height:52px}
 .stale{flex:none;text-align:center;font-size:14px;line-height:19px;padding:6px 14px;background:var(--atb);color:var(--att);font-weight:600}
 @media(prefers-color-scheme:dark){body{background:#0e1017}}
+.nxin{flex:1;min-width:0;box-sizing:border-box;height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--dim);background:var(--card);color:var(--ink);font:inherit;font-size:17px}
+.conn{border:0;border-radius:28px;padding:24px;max-width:420px;box-sizing:border-box;width:calc(100% - 32px);font-family:Fig,-apple-system,sans-serif;font-size:16px;line-height:1.4;background:#fff;color:#171a26}.conn::backdrop{background:rgba(23,26,38,.5)}.conn h2{margin:0;font-size:24px}.conn input{width:100%;box-sizing:border-box;height:44px;border-radius:14px;border:1.5px solid #c5cad7;padding:0 14px;font:inherit;font-size:16px;background:#f3f4f8;color:#171a26}.conn div{display:flex;gap:8px;margin-top:16px}.conn .pill{background:#e9ebf1;color:#171a26}.conn .prim{background:#171a26;color:#fff}
