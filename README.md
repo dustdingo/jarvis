@@ -12,6 +12,7 @@ The Erickson family command center. One web page that fills the Lenovo tablet in
 - Weather comes straight from Open-Meteo (free, no key).
 - Calendar feed links are stored in `jarvis_config` (keys `cal_adam`, `cal_hannah`, `cal_family`), never in this repo.
 - Family calendar rules: an all-day event that starts with "Dress:" shows as the dress day. Events from noon on show under Afternoon plans.
+- An event on both parents' calendars (same title, overlapping times) shows once, as "Adam and Hannah".
 - Lunch: everyone packs unless marked Buying.
 - Hair up: `jarvis_kid_info.hair_up_days` holds ISO weekdays (1 = Monday). Rules to be set after Christmas.
 
