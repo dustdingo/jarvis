@@ -1,21 +1,20 @@
 // briefing-mcp: a private MCP connector for the daily briefing, separate from the family's Jarvis connector.
 // Its address ends in jarvis_config 'brief_mcp_token'. The briefing page shows it under #connect, to someone with the briefing code.
-// Three tools: read the day, check off a task in Things, and set what comes next. It speaks MCP over plain JSON responses.
+// Three tools: read the day, check off a task in Things, and set a day's priorities. It speaks MCP over plain JSON responses.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { AREAS, build, openTasks, plus } from "./day.js";
+import { AREAS, MAX, build, dayList, openTasks, plus } from "./day.js";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const todayNY = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 const must = ({ data, error }: any) => { if (error) throw new Error("The briefing's database didn't answer."); return data; };
 
-const scope = { type: "string", enum: [...Object.keys(AREAS), "day"], description: "sps is Smartphone Storytellers. day is the one priority for a whole day." };
 const TOOLS = [
-  { name: "get_day", description: "The daily briefing in short: today's reading, open tasks by area (most pressing first, and the chosen next priority before them with set: true), the to-do list, and the calendar for today and tomorrow. Times are minutes after midnight, Eastern.",
+  { name: "get_day", description: "The daily briefing in short: today's reading, open tasks by area (most pressing first, and today's chosen priorities before them with set: true), the to-do list, and for today and tomorrow the chosen priorities in order (tops) and the calendar. Times are minutes after midnight, Eastern.",
     inputSchema: { type: "object", properties: {} }, annotations: { title: "Read the day", readOnlyHint: true, openWorldHint: false } },
   { name: "complete_task", description: "Checks off one open task in Things, by the id from get_day. The Mac Mini makes the change within a few minutes. An id that starts with note: is a typed priority, and is cleared.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, annotations: { title: "Check off a task", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-  { name: "set_next", description: "Sets what to start with the next time an area comes up, or the one priority for a day. Give the id of an open task, or a title for something that isn't a task yet. Give neither to clear it. It replaces the earlier one and changes nothing in Things.",
-    inputSchema: { type: "object", properties: { scope, id: { type: "string" }, title: { type: "string", maxLength: 120 }, date: { type: "string", description: "Only for scope day: YYYY-MM-DD. Left out, it is tomorrow." } }, required: ["scope"] }, annotations: { title: "Set the next priority", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
+  { name: "set_next", description: "Adds one priority to the plan for a day, which holds up to 3 in order, or takes one off. Give the id of an open task, or a title for something that isn't a task yet. It changes nothing in Things.",
+    inputSchema: { type: "object", properties: { id: { type: "string" }, title: { type: "string", maxLength: 120 }, area: { type: "string", enum: Object.keys(AREAS), description: "Only with a title. sps is Smartphone Storytellers." }, date: { type: "string", description: "YYYY-MM-DD. Left out, it is tomorrow." }, first: { type: "boolean", description: "Puts it at the top." }, remove: { type: "boolean", description: "Takes it off the day's list." } } }, annotations: { title: "Plan a day's priorities", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
 ];
 
 async function read() {
@@ -32,25 +31,32 @@ async function setNext(field: string, value: unknown) {
 }
 async function complete(id: unknown) {
   if (typeof id !== "string" || !id || id.length > 100) throw new Error("Give the id of a task from get_day.");
-  const note = /^note:(\w+|day:\d{4}-\d\d-\d\d)$/.exec(id);
-  if (note) { if (!note[1].startsWith("day:") && !Object.hasOwn(AREAS, note[1])) throw new Error("No such priority."); await setNext(note[1], null); return { done: true }; }
+  if (id.startsWith("note:")) {
+    const r = await read(), key = Object.keys(r.state.next ?? {}).find((k) => (r.state.next[k].l ?? []).some((p: any) => "note:" + p.n === id));
+    if (key) await setNext(key, { l: r.state.next[key].l.filter((p: any) => "note:" + p.n !== id), at: r.now });
+    return { done: true };
+  }
   const r = await read(), x = openTasks(r).find((t: any) => t.id === id);
   if (!x) return { done: true, note: "It wasn't open any more." };
   must(await db.from("brief_cmds").insert({ kind: "complete", payload: { id, name: x.raw } }));
   return { done: true };
 }
 async function next(a: any) {
-  if (a.scope !== "day" && !Object.hasOwn(AREAS, a.scope)) throw new Error("Pick an area, or day.");
   if (a.date != null && !/^\d{4}-\d\d-\d\d$/.test(a.date)) throw new Error("The date should look like 2027-01-05.");
-  const r = await read(), day = a.scope === "day", field = day ? "day:" + (a.date ?? plus(r.today, 1)) : a.scope; let v: any = null;
-  if (a.id || a.title) {
-    const x: any = a.id ? openTasks(r).find((t: any) => t.id === a.id) : null, t = x ? x.t : String(a.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const r = await read(), tasks = openTasks(r), on = a.date ?? plus(r.today, 1), title = String(a.title ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const list = dayList(r.state.next, on, r.today, tasks), had = list.find((x: any) => a.id ? x.id === a.id : x.t.toLowerCase() === title.toLowerCase());
+  if (!a.id && !title) throw new Error("Give a task's id, or a title.");
+  let l = list.map((x: any) => x.item);
+  if (a.remove) l = l.filter((p: any) => p !== had?.item);
+  else {
+    const x: any = had ?? (a.id ? tasks.find((t: any) => t.id === a.id) : null);
     if (a.id && !x) throw new Error("That task isn't open any more.");
-    if (!t) throw new Error("Say what comes next.");
-    v = { ...(x ? { id: x.id } : {}), t, at: r.now, ...(day && x ? { k: x.k } : {}) };
+    if (!had && l.length >= MAX) throw new Error("That day already has " + MAX + " priorities. Take one off first.");
+    const p = had?.item ?? (x ? { id: x.id, t: x.t, k: x.k } : { n: crypto.randomUUID().slice(0, 8), t: title, k: Object.hasOwn(AREAS, a.area ?? "") ? a.area : "personal" });
+    if (!had) l = a.first ? [p, ...l] : [...l, p]; else if (a.first) l = [p, ...l.filter((q: any) => q !== p)];
   }
-  await setNext(field, v);
-  return { scope: field, next: v };
+  await setNext("day:" + on, { l, at: r.now });
+  return { date: on, priorities: l.map((p: any) => p.t) };
 }
 
 async function handle(msg: any) {
@@ -59,7 +65,7 @@ async function handle(msg: any) {
   if (id === undefined || id === null) return null; // notification
   switch (method) {
     case "initialize": return ok({ protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "briefing", title: "Daily Briefing", version: "1.0.0" },
-      instructions: "One person's private daily briefing. When they say what they'll do next in an area (\"next time I do Storytellers, film module 6\"), call set_next. Use the id of a matching open task from get_day when there is one, else their words as the title. Areas: " + Object.entries(AREAS).map(([k, v]) => k + " (" + v + ")").join(", ") + "." });
+      instructions: "One person's private daily briefing. To plan a day (\"tomorrow I need to film module 6\", \"my priorities for Monday are...\"), call set_next once for each priority, in order, up to 3. Use the id of a matching open task from get_day when there is one, else their words as the title. Areas: " + Object.entries(AREAS).map(([k, v]) => k + " (" + v + ")").join(", ") + "." });
     case "ping": return ok({});
     case "tools/list": return ok({ tools: TOOLS });
     case "tools/call":

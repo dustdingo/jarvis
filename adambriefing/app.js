@@ -90,7 +90,7 @@ async function rpc(name, body) {
   return r.status === 204 ? null : r.json();
 }
 let code = localStorage.getItem("adambriefing_code") || "", data = null, wx = null, failed = false;
-let S = { day: 0, view: "home", page: "sps", openB: null, early: false, last: null, wk: 0, pf: 0, openP: null, nx: null, tw: null, ft: "read", skip: {}, pso: "date" };
+let S = { day: 0, view: "home", page: "sps", openB: null, early: false, last: null, wk: 0, pf: 0, openP: null, nx: null, nf: null, tw: null, ft: "read", skip: {}, pso: "date" };
 const set = (o) => { S = Object.assign({}, S, o); draw(); };
 let tm; const toast = (msg, undo) => { clearTimeout(tm); tm = setTimeout(() => set({ last: null }), 6000); set({ last: { msg, undo } }); };
 const oops = () => { toast("That didn't save. Check your connection."); load(); };
@@ -149,11 +149,11 @@ function model() {
     o.sub = due ? dueText(due, today) : o.today ? "In Today" : c ? c.n : p ? clean(p.n) : "Open"; o.r = rank(o); return o; });
   data.cmds.filter((c) => c.kind === "add" && live(c)).forEach((c) => all.push({ id: "cmd:" + c.id, raw: c.p.title, t: c.p.title, due: null, late: false, today: false, k: c.p.k, sub: "Just added", r: 9000 }));
   const TASKS = {}; ORDER.forEach((k) => { TASKS[k] = all.filter((x) => x.k === k).sort((a, b) => a.r - b.r); });
-  // The next priority set for an area or a day: an open task, or words typed in by hand. It leads its area until it's done.
-  const pin = (k) => { const p = nxt[k]; if (!p || !p.t) return null; if (p.id) return all.find((x) => x.id === p.id && !done[x.id]) || null; return { id: "note:" + k, raw: p.t, t: p.t, sub: "You set this", due: null, late: false, r: -1, k: /^day/.test(k) ? p.k || "personal" : k }; };
-  // A day's priority has the key "day:<date>". One that wasn't finished carries over for a week.
-  const dayPin = (d) => (d === today ? Object.keys(nxt).filter((k) => k.startsWith("day:") && k.slice(4) <= today && k.slice(4) >= plus(today, -7)).sort().reverse() : ["day:" + d]).find((k) => pin(k));
-  ORDER.forEach((k) => { const p = k !== "daily" && pin(k); if (p) TASKS[k] = [Object.assign({}, p, { r: -1, sub: p.due ? p.sub : "You set this" })].concat(TASKS[k].filter((x) => x.id !== p.id)); });
+  // A day's priorities: next["day:<date>"] = { l: [{ id, t, k } | { n, t, k }] }, in order. One that was typed in has n and the id "note:<n>".
+  // Today falls back to the last list of the past week that still has something open. The connector (briefing-mcp/day.js) does the same.
+  const pins = (k) => ((nxt[k] || {}).l || []).map((p) => p.n ? { id: "note:" + p.n, raw: p.t, t: p.t, sub: "You added this", due: null, late: false, k: p.k || "personal", item: p } : Object.assign({}, all.find((x) => x.id === p.id && !done[x.id]), { item: p })).filter((x) => x.id);
+  const prios = (d) => { const own = "day:" + d; if (d !== today || nxt[own]) return pins(own); for (const k of Object.keys(nxt).filter((k) => /^day:/.test(k) && k.slice(4) < today && k.slice(4) >= plus(today, -7)).sort().reverse()) { const l = pins(k); if (l.length) return l; } return []; };
+  const lead = prios(today); ORDER.forEach((k) => { const l = lead.filter((x) => x.k === k); if (l.length) TASKS[k] = l.map((x) => Object.assign({}, x, { r: -1, sub: x.due ? x.sub : "A priority today" })).concat(TASKS[k].filter((x) => !l.some((y) => y.id === x.id))); });
 
   // reading, prayer and workout
   const rd = mo.reading || {}, fit = mo.fitness || {}, fresh = mo.date === today;
@@ -225,7 +225,7 @@ function model() {
   const role = (r) => r ? areaOf(r) : "personal", mz = (x, idea) => { const tx = x.text, i = tx.search(/[:.](\s|$)/); return { t: tx, k: role(x.role), when: x.logged || "", id: "m|" + tx.slice(0, 200), nm: muName(tx, i), idea }; };
   const mu = (mo.today || {}).muse || {}, muse = (mu.notInThings || []).map((x) => mz(x, false)).concat((mu.notInVault || []).map((x) => mz(x, true))).filter((x) => !mus[x.id] && !like(x.t));
   const opp = ((mo.brief || {}).opportunities || []).map((x) => ({ k: role(x.role), t: x.title, w: x.text, nm: x.title })).concat((R.opps || []).filter((x) => !x.until || x.until >= today)).map((x) => Object.assign({ id: "o|" + x.t }, x)).filter((x, i, a) => !mus[x.id] && a.findIndex((y) => y.t === x.t) === i);
-  M = { now: t, today, docs, th, mo, R, fit, fresh, rd, dv, dvT: dv.title ? title(dv.title) : "", pr, wo, TASKS, all, open, done, pin, dayPin, DAY, segs, list, attn, muse, opp, adj, mus, dec, evs, snap, failedCmds: data.cmds.filter((c) => c.status === "failed" && Date.now() - Date.parse(c.at) < 864e5) };
+  M = { now: t, today, docs, th, mo, R, fit, fresh, rd, dv, dvT: dv.title ? title(dv.title) : "", pr, wo, TASKS, all, open, done, prios, DAY, segs, list, attn, muse, opp, adj, mus, dec, evs, snap, failedCmds: data.cmds.filter((c) => c.status === "failed" && Date.now() - Date.parse(c.at) < 864e5) };
   return M;
 }
 
@@ -234,13 +234,13 @@ const look = (k) => ({ c: HATS[k].c, cr: HATS[k].cr, d: HATS[k].d });
 const seg = (on) => ({ b: on ? "var(--now)" : "transparent", sh: on ? "var(--nows)" : "none" });
 function toggle(x) {
   const on = !!M.done[x.id];
-  if (/^note:/.test(x.id)) { toast("Done: " + x.t, put("next", x.id.slice(5), null)); return; }
+  if (/^note:/.test(x.id)) { const nx = data.state.next || {}, k = Object.keys(nx).find((k) => (nx[k].l || []).some((p) => "note:" + p.n === x.id)); if (k) toast("Done: " + x.t, put("next", k, { l: nx[k].l.filter((p) => "note:" + p.n !== x.id) })); return; }
   if (x.daily || /^pray:/.test(x.id)) { const u = put("prayed", x.id, on ? null : 1); if (!on && x.daily) toast("Done: " + x.t, u); return; }
   if (on) { const c = data.cmds.filter((q) => q.kind === "complete" && q.p.id === x.id).pop(); if (c && c.status === "queued") uncmd(c); else cmd("reopen", { id: x.id, name: x.raw }); return; }
   const u = cmd("complete", { id: x.id, name: x.raw }); toast("Done: " + x.t, u);
 }
 const row = (x) => { const on = !!M.done[x.id]; return Object.assign(look(x.k), { t: x.t, s: x.sub, hs: !!x.sub, sc: x.late ? "var(--red)" : "var(--mut)", on, dec: on ? "line-through" : "none", op: on ? 0.5 : 1, lab: (on ? "Undo " : "Check off ") + x.t, tap: () => toggle(x) }); };
-const go = (view, o) => () => set(Object.assign({ view, openB: null, last: null, openP: null, nx: null }, o || {}));
+const go = (view, o) => () => set(Object.assign({ view, openB: null, last: null, openP: null, nx: null, nf: null }, o || {}));
 const join = (a) => a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a[0] || "";
 
 function vals() {
@@ -251,8 +251,9 @@ function vals() {
   const today = m.segs(m.DAY(m.today)), cur = today.find((x) => x.a <= now && x.b > now), nxt = today.find((x) => x.a > now);
   const B = cur || { id: "free", kind: "free", title: "Open time", hat: "personal", a: now, b: nxt ? nxt.a : 1440 };
   const best = (x) => { const o = open(x.hat); if (!x.tid && o[0] && o[0].r === -1) return o[0]; if (x.tid) return o.find((y) => y.id === x.tid) || o[0]; if (x.sub) { const q = x.sub.toLowerCase(), q1 = q.split(" (")[0], hit = o.find((y) => y.t.length > 5 && (q.includes(y.t.toLowerCase()) || (q1.length > 14 && y.t.toLowerCase().startsWith(q1)))) || o.find((y) => y.c && q.includes(y.c.n.toLowerCase())); if (hit) return hit; } return o[0]; };
+  const TM = plus(m.today, 1), plan = (k, d) => set({ nx: d || TM, nf: k && k !== "daily" ? k : null, openB: null, last: null });
   let L; const w = m.wo(m.today), tm1 = m.DAY(plus(m.today, 1)), tomorrow = tm1.ev.slice(0, 2).map((e) => e.title + " at " + hm(e.a)).concat(tm1.due.slice(0, 1).map((x) => x.t + " is due")).join(", ");
-  const sp = { quiet: ["Read, then pray", m.dvT && m.fresh ? "My Utmost, " + (m.dv.reference || "") + ", then your prayer list" : "My Utmost, then your prayer list", "Open reading", go("faith")], gym: [B.title, "", "See the workout", go("fitness")], family: ["Work is put away", B.sub || "Nothing here needs you until " + hm(B.b), "", null], drop: [B.title, "", "", null], wind: ["Look at tomorrow, then bed", tomorrow, "See tomorrow", () => set({ view: "home", day: 1, openB: null })], free: ["Nothing planned", nxt ? nxt.title + " is next, at " + hm(nxt.a) : "The day is done", "", null], other: [B.title, B.sub || "", "", null] }[B.kind];
+  const sp = { quiet: ["Read, then pray", m.dvT && m.fresh ? "My Utmost, " + (m.dv.reference || "") + ", then your prayer list" : "My Utmost, then your prayer list", "Open reading", go("faith")], gym: [B.title, "", "See the workout", go("fitness")], family: ["Work is put away", B.sub || "Nothing here needs you until " + hm(B.b), "Plan tomorrow", () => plan(null)], drop: [B.title, "", "", null], wind: ["Look at tomorrow, then bed", tomorrow, "Plan tomorrow", () => plan(null)], free: ["Nothing planned", nxt ? nxt.title + " is next, at " + hm(nxt.a) : "The day is done", "", null], other: [B.title, B.sub || "", "", null] }[B.kind];
   if (B.ev) L = { t: B.title, s: B.loc || "From your calendar" };
   else if (sp) L = { t: sp[0], s: sp[1], b: sp[2], f: sp[3] };
   else { const o = open(B.hat), f = best(B), l = f ? [f].concat(o.filter((y) => y !== f)) : [], n = l.length ? (s.skip[B.hat] || 0) % l.length : 0, x = l[n]; L = x ? { t: x.t, s: x.sub, b: "Done", f: () => toggle(x), task: l.length > 1, skip: () => set({ skip: Object.assign({}, s.skip, { [B.hat]: n + 1 }) }) } : { t: "All clear for " + HATS[B.hat].name, s: "" }; }
@@ -261,7 +262,7 @@ function vals() {
   const rows = shown.map((x, i) => { const on = isT && x === cur, id = sel + "|" + x.id + x.a, op = s.openB === id, ak = x.key, J = m.adj[ak] || {}, du = x.b - x.a, live = on && !op, lf = x.b - now, big = live && L.t !== x.title, H = HATS[x.hat];
     const ch = (lo, b, k, hi) => Math.round(Math.max(lo, Math.min(hi, b + du * k))) + "px", b0 = x.kind === "work" && !x.ev ? best(x) : null, sub = x.tt ? "You put this here" : x.ev ? x.loc || "Outlook" : x.sub ? x.sub : b0 ? b0.t : live ? L.s : "";
     const change = (v, msg) => { const u = put("adj", ak, v); if (msg) toast(msg, u); };
-    return { more: i < shown.length - 1, act: live && !!L.b, nxw: live && !!L.b && x.kind === "work" && !x.ev, nxo: live && (x.kind === "wind" || x.kind === "family" || (x.kind === "work" && !x.ev && !L.b)), nxl: x.kind === "work" ? "Next time" : "Set tomorrow's priority", nxf: () => set({ nx: x.kind === "work" ? x.hat : "day:" + plus(m.today, 1), openB: null }), skp: live && !!L.task, bl: L.b, bf: L.f, sk: L.skip, wh: hm(x.a).replace(/ [AP]M$/, (z) => (x.a < 720) === (x.b < 720) ? "" : z) + " to " + hm(x.b), hp: ch(64, 40, .4, 196), hm: ch(52, 34, .22, 128), hs: ch(54, 36, .24, 140), big, small: !big, bt: big ? L.t : x.title, bs: big ? x.title + ", " + (lf >= 60 ? Math.floor(lf / 60) + " hr " : "") + (lf % 60 ? lf % 60 + " min " : "") + "left" : sub,
+    return { more: i < shown.length - 1, act: live && !!L.b, nxw: live && !!L.b && x.kind === "work" && !x.ev, nxo: live && x.kind === "work" && !x.ev && !L.b, nxf: () => plan(x.hat), skp: live && !!L.task, bl: L.b, bf: L.f, sk: L.skip, wh: hm(x.a).replace(/ [AP]M$/, (z) => (x.a < 720) === (x.b < 720) ? "" : z) + " to " + hm(x.b), hp: ch(64, 40, .4, 196), hm: ch(52, 34, .22, 128), hs: ch(54, 36, .24, 140), big, small: !big, bt: big ? L.t : x.title, bs: big ? x.title + ", " + (lf >= 60 ? Math.floor(lf / 60) + " hr " : "") + (lf % 60 ? lf % 60 + " min " : "") + "left" : sub,
       k: H.k || H.c, wi: H.wi || "", ci: H.i || H.d, isI: !H.wi, isW: !!H.wi, now: on, op: isT && x.b <= now ? 0.55 : 1, edit: op && !x.ev, fix: op && !!x.ev, lab: x.title + ", " + hm(x.a) + " to " + hm(x.b) + (x.ev ? ", calendar event" : ", adjust"), tap: () => set({ openB: op ? null : id }),
       ear: () => change(Object.assign({}, J, { sh: (J.sh || 0) - 30 })), lat: () => change(Object.assign({}, J, { sh: (J.sh || 0) + 30 })), off: () => change(Object.assign({}, J, { off: true }), "Skipped " + x.title),
       hats: ORDER.map((k) => Object.assign(look(k), { lab: "Make this " + HATS[k].full, b: k === x.hat ? "var(--acc)" : "transparent", tap: () => change(Object.assign({}, J, { hat: k, tt: null, tid: null })) })) }; });
@@ -290,12 +291,19 @@ function vals() {
   const pseg = today.find((x) => x.hat === pk && x.b > now && x.kind !== "family");
   const HQ = place(m, pk, now);
 
-  // next priority: the day's own, and the picker for an area or for tomorrow
-  const tk0 = m.dayPin(sel), top = tk0 && m.pin(tk0), nk = s.nx, nd = /^day:/.test(nk || ""), nc = nk && m.pin(nk);
-  const npick = (x) => { const u = put("next", nk, Object.assign({ t: x.t, at: new Date().toISOString() }, x.id ? { id: x.id } : {}, nd ? { k: x.k } : {})); set({ nx: null }); toast((nd ? "Priority set: " : "Next time: ") + x.t, u); };
-  const nl = !nk ? [] : (nd ? ORDER.filter((k) => k !== "daily").flatMap((k) => open(k).filter((x) => !/^note:/.test(x.id)).slice(0, 3)).sort((a, b) => a.r - b.r) : open(nk).filter((x) => !/^note:/.test(x.id))).slice(0, 12);
-  const nsave = () => { const el = document.getElementById("nx-in"), v = el.value.replace(/\s+/g, " ").trim(); if (!v) return el.focus(); npick({ t: v.slice(0, 120), k: nd ? "personal" : nk }); };
-  const N = nk ? Object.assign(look(nd ? "daily" : nk), { a: nd ? "Your one priority" : HATS[nk].full, h: nd ? "For " + (["today", "tomorrow"][Math.max(0, gap(m.today, nk.slice(4)))] || dayName(nk.slice(4))) : "What's next time?", none: !nl.length, has: !!nc, l: nl.map((x) => Object.assign(look(x.k), { t: x.t, s: x.sub, sc: x.late ? "var(--red)" : "var(--mut)", ar: nd, on: !!nc && nc.id === x.id, tap: () => npick(x) })) }) : { l: [] };
+  // the plan for a day: up to 3 priorities in order, picked from open tasks or typed in
+  const nd = s.nx, nn = (d) => d === m.today ? "Today" : d === TM ? "Tomorrow" : dayName(d), cap = (d) => nn(d) + "'s priorities", P3 = nd ? m.prios(nd) : [];
+  const keep = (l) => put("next", "day:" + nd, { l: l.map((x) => x.item) }), full = () => toast("You have three. Take one off first.");
+  const addP = (x) => { if (P3.length > 2) return full(); keep(P3.concat({ item: x.n ? x : { id: x.id, t: x.t, k: x.k } })); draw(); };
+  const nsave = () => { const el = document.getElementById("nx-in"), v = el.value.replace(/\s+/g, " ").trim().slice(0, 120); if (!v) return el.focus(); if (P3.length > 2) return full(); el.value = ""; addP({ n: Math.random().toString(36).slice(2, 10), t: v, k: s.nf || "personal" }); };
+  const AK = ORDER.filter((k) => k !== "daily"), due1 = (x) => x.due && x.due <= nd ? 0 : 1;
+  const pool = !nd ? [] : (s.nf ? open(s.nf).slice() : AK.flatMap((k) => open(k).slice(0, 3)).sort((a, b) => due1(a) - due1(b) || a.r - b.r)).filter((x) => !/^(note|cmd):/.test(x.id) && !P3.some((y) => y.id === x.id)).slice(0, 12);
+  const N = { a: nd ? dayName(nd) + ", " + md(nd) : "", h: nd ? cap(nd) : "", more: P3.length < 3, full: P3.length > 2, none: !pool.length, lh: s.nf ? "Open in " + HATS[s.nf].name : "Suggestions",
+    sl: [0, 1, 2].map((i) => { const x = P3[i]; return x ? Object.assign(look(x.k), { n: i + 1, on: true, off: false, t: x.t, s: HATS[x.k].name, up: i > 0, upL: "Move up " + x.t, upF: () => { const l = P3.slice(); l.splice(i - 1, 0, l.splice(i, 1)[0]); keep(l); draw(); }, xL: "Take off " + x.t, xF: () => { keep(P3.filter((y) => y !== x)); draw(); } }) : { n: i + 1, on: false, off: true, t: i === P3.length ? "Pick one below" : "", up: false }; }),
+    ch: [null].concat(AK).map((k) => ({ l: k ? HATS[k].name : "Suggested", on: s.nf === k, bg: s.nf === k ? "var(--ink)" : "var(--well)", fg: s.nf === k ? "var(--card)" : "var(--ink)", tap: () => set({ nf: k }) })),
+    l: pool.map((x) => Object.assign(look(x.k), { t: x.t, s: x.sub, sc: x.late ? "var(--red)" : "var(--mut)", lab: "Add " + x.t, tap: () => addP(x) })) };
+  const pcard = (d, tick) => { const l = m.prios(d); return { h: cap(d), list: tick && l.length > 0, line: !tick || !l.length, t: l.length ? l.map((x, i) => i + 1 + ". " + x.t).join("   ") : "None picked yet", btn: l.length ? "Change" : "Plan", lab: (l.length ? "Change " : "Plan ") + cap(d).toLowerCase(), f: () => plan(null, d), l: l.map((x, i) => Object.assign(row(x), { n: i + 1 })) }; };
+  const PC = V !== "home" || sel < m.today ? [] : isT ? (m.prios(sel).length ? [pcard(sel, true)] : []).concat(pcard(TM, false)) : [pcard(sel, true)];
 
   // Muse and opportunities
   const act = (x) => Object.assign(look(x.k), { t: x.t, w: x.w, who: HATS[x.k].name + ", logged " + x.when, s: "Logged " + x.when, has: x.nm !== "", inT: x.nm === "", la: "Add to Things: " + x.nm, ln: (x.id[0] === "m" ? "Just keep it: " : "Dismiss: ") + x.t,
@@ -323,8 +331,7 @@ function vals() {
     leads, hats, strip7, rows, dayN: DNM[D.wd], dayD: MNM[dt(sel).getMonth()] + " " + D.n, notT: !isT, goToday: () => set({ day: 0, openB: null }), goHome: go("home"), hasEarly: past.length > 0, earlyT: s.early ? "Hide earlier" : "Show earlier today", toggleEarly: () => set({ early: !s.early }), hasAll: !!D.all, all: D.all,
     muse: mu.length, hasMuse: mu.length > 0, openMuse: go("muse"), ideas: mu.filter((x) => x.idea), hasId: mu.some((x) => x.idea), mt: mu.filter((x) => !x.idea), hasMt: mu.some((x) => !x.idea), noMuse: !mu.length, hm: mu.filter((x) => x.k === pk), hasHm: mu.some((x) => x.k === pk), opp, hasOpp: opp.length > 0,
     P: Object.assign(look(pk), { full: HATS[pk].full, name: HATS[pk].name }), hero: HATS[pk].hx, pWhen: pseg ? pseg.a <= now ? "You are here until " + hm(pseg.b) : "Next time at " + hm(pseg.a) : "No more time today", pfHas: !!pf, pfNone: !pf, pf: pf ? row(pf) : {}, rest: restL.map(row), hasRest: restL.length > 0, restM: left > 0, restMT: left + " more in Things", later: later.length ? later : [{ a: "", b: "Nothing dated yet" }], atOn: m.attn(pk), HQ: HQ || { o: [] }, hasHQ: !!HQ,
-    nx: !!nk, N, nxClose: () => set({ nx: null }), nxSave: nsave, nxClear: () => { const u = put("next", nk, null); set({ nx: null }); toast("Cleared", u); }, nxOk: pk !== "daily", nxLab: m.pin(pk) ? "Change what's next" : "Set what's next", nxOpen: () => set({ nx: pk }),
-    hasTop: !!top && V === "home", top: top ? row(top) : {}, topL: isT ? "Today's priority" : "Priority for " + dayName(sel), topF: () => set({ nx: tk0 }),
+    nx: !!nd, N, nxClose: () => set({ nx: null, nf: null }), nxSave: nsave, nxOk: pk !== "daily", nxOpen: () => plan(pk), PC,
     sheet: !!sp1, closeP: () => set({ openP: null }), S: sheet, cols, col: cols[s.pf], hatC: sorted.filter((p) => p.k === pk).map(card), hasC: sorted.some((p) => p.k === pk), pso: [["date", "By date"], ["area", "By area"]].map((x) => Object.assign({ l: x[1], tap: () => set({ pso: x[0] }) }, seg(s.pso === x[0]))), pjT: cols[0].n ? cols[0].n + (cols[0].n === 1 ? " project needs" : " projects need") + " something from you. Start with " + cols[0].c[0].n + "." : "Nothing is waiting on you.",
     days, wkT, w0: Object.assign({ tap: () => set({ wk: 0 }) }, seg(!s.wk)), w1: Object.assign({ tap: () => set({ wk: 1 }) }, seg(!!s.wk)),
     tr, weeks: WK.map((x, i) => Object.assign({ l: x[0], tap: () => set({ tw: i }) }, seg(i === tw))), tmT: WK.length ? ((hi.length ? join(hi) + " ran over. " : "") + (lo.length ? join(lo) + " came up short." : "")) || "Everything was close to plan." : "No Toggl hours yet.",
@@ -393,13 +400,13 @@ addEventListener("resize", draw); matchMedia("(prefers-color-scheme: dark)").add
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) { load(); weather(); } });
 setInterval(() => { const d = iso(nowDate()); if (d !== lastDay) { lastDay = d; S.day = 0; S.openB = null; } if (!document.hidden) draw(); }, 30000);
 setInterval(() => { if (!document.hidden && (data || failed)) load(); }, 60000); setInterval(weather, 1800000);
-// Links into the page: #faith, #prayer, #week, #sps, #next-sps, #next-day. #connect shows the address of the Claude connector.
+// Links into the page: #faith, #prayer, #week, #sps, #plan, #plan-sps. #connect shows the address of the Claude connector.
 function link() {
   const h = decodeURIComponent(location.hash.slice(1)); if (!h) return; history.replaceState(null, "", location.pathname);
-  const to = { openB: null, openP: null, nx: null, last: null }, n = h.replace(/^next-/, "");
+  const to = { openB: null, openP: null, nx: null, nf: null, last: null }, n = h.replace(/^(plan|next)-?/, "");
   if (h === "connect") return connect();
   if (h === "faith" || h === "prayer") Object.assign(to, { view: "faith", ft: h === "prayer" ? "pray" : "read" });
-  else if (n !== h && (n === "day" || (HATS[n] && n !== "daily"))) Object.assign(to, { view: n === "day" ? "home" : "hat", page: n === "day" ? S.page : n, nx: n === "day" ? "day:" + plus(iso(nowDate()), 1) : n, day: 0 });
+  else if (n !== h) Object.assign(to, { view: "home", day: 0, nx: plus(iso(nowDate()), 1), nf: HATS[n] && n !== "daily" ? n : null });
   else if (HATS[h]) Object.assign(to, { view: "hat", page: h }); else if (["home", "week", "projects", "fitness", "time"].includes(h)) to.view = h; else return;
   S = Object.assign({}, S, to); if (data) draw();
 }
@@ -413,6 +420,6 @@ async function connect() {
   document.body.append(d); d.showModal();
 }
 addEventListener("hashchange", link);
-addEventListener("keydown", (e) => { if (e.target.id === "nx-in" && e.key === "Enter") { e.preventDefault(); vals().nxSave(); } else if (e.key === "Escape" && S.nx) set({ nx: null }); });
+addEventListener("keydown", (e) => { if (e.target.id === "nx-in" && e.key === "Enter") { e.preventDefault(); vals().nxSave(); } else if (e.key === "Escape" && S.nx) set({ nx: null, nf: null }); });
 link(); load(); weather();
 })();

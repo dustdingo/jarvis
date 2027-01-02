@@ -23,32 +23,26 @@ export function openTasks({ docs, cmds = [], today }) {
   return (th.tasks || []).filter((x) => clean(x.n) && !hidden.has(x.p) && !done[x.id]).map((x) => { const o = { id: x.id, raw: x.n, t: nice(x.n), k: areaFor(x), due: x.id in dates ? dates[x.id] : x.d || null, today: !!x.t }; o.r = rank(o); return o; }).sort((a, b) => a.r - b.r);
 }
 
-// The priority set for an area or a day, if it is still open. One that was typed in has the id "note:<area>".
-export function pin(next, key, tasks) {
-  const p = (next || {})[key]; if (!p || !p.t) return null;
-  if (!p.id) return { id: "note:" + key, raw: p.t, t: p.t, k: /^day:/.test(key) ? p.k || "personal" : key, due: null, today: false };
-  return tasks.find((x) => x.id === p.id) || null;
-}
-
-// A day's priority has the key "day:<date>". One that wasn't finished carries over for a week. The page does the same.
-export function dayPin(next, on, today, tasks) {
-  const keys = on === today ? Object.keys(next || {}).filter((k) => k.startsWith("day:") && k.slice(4) <= today && k.slice(4) >= plus(today, -7)).sort().reverse() : ["day:" + on];
-  for (const k of keys) { const x = pin(next, k, tasks); if (x) return x; }
-  return null;
+// A day's priorities: next["day:<date>"] = { l: [{ id, t, k } | { n, t, k }], at }, at most MAX, in order. One that was typed in has n and the id "note:<n>".
+// Today falls back to the last list of the past week that still has something open. The page does the same.
+export const MAX = 3;
+export function dayList(next, on, today, tasks) {
+  const live = (k) => (((next || {})[k] || {}).l || []).map((p) => p.n ? { id: "note:" + p.n, raw: p.t, t: p.t, k: p.k || "personal", due: null, today: false, item: p } : Object.assign({}, tasks.find((x) => x.id === p.id), { item: p })).filter((x) => x.id);
+  const own = "day:" + on; if (on !== today || (next || {})[own]) return live(own);
+  const old = Object.keys(next || {}).filter((k) => /^day:/.test(k) && k.slice(4) < today && k.slice(4) >= plus(today, -7)).sort().reverse();
+  for (const k of old) { const l = live(k); if (l.length) return l; }
+  return [];
 }
 
 export function build({ docs, state = {}, cmds = [], cal, now, today }) {
   const tasks = openTasks({ docs, cmds, today }), next = state.next || {}, mo = docs.morning || {}, R = docs.rules || {}, tomorrow = plus(today, 1);
   const slim = (x, set) => !x ? null : Object.assign({ id: x.id, t: cut(x.t, 70), k: x.k, due: x.due }, set ? { set: true } : {});
+  const days = [today, tomorrow].map((on) => ({ on, l: dayList(next, on, today, tasks) })), first = days[0].l, rankOf = (x) => first.findIndex((y) => y.id === x.id);
+  // Today's priorities lead their area and the to-do list. Then late, due today, in Today, then what the areas have next.
   const areas = {};
-  for (const k of Object.keys(AREAS)) {
-    const p = pin(next, k, tasks), own = tasks.filter((x) => x.k === k && !(p && x.id === p.id));
-    areas[k] = (p ? [slim(p, true)] : []).concat(own.slice(0, p ? 5 : 6).map((x) => slim(x)));
-  }
-  // To-do: the day's priority, then late, due today, in Today, then what the areas have next
-  const dayOn = (on) => slim(dayPin(next, on, today, tasks), true), seen = new Set(), todo = [];
-  const take = (x) => { if (x && !seen.has(x.id)) { seen.add(x.id); todo.push(x); } };
-  take(dayOn(today)); const urgent = tasks.filter((x) => x.r <= 3); urgent.slice(0, 9).forEach((x) => take(slim(x)));
+  for (const k of Object.keys(AREAS)) areas[k] = first.filter((x) => x.k === k).map((x) => slim(x, true)).concat(tasks.filter((x) => x.k === k && rankOf(x) < 0).map((x) => slim(x))).slice(0, 6);
+  const seen = new Set(), todo = [], take = (x) => { if (x && !seen.has(x.id)) { seen.add(x.id); todo.push(x); } };
+  first.forEach((x) => take(slim(x, true))); const urgent = tasks.filter((x) => x.r <= 3); urgent.slice(0, 9).forEach((x) => take(slim(x)));
   Object.keys(AREAS).forEach((k) => { if (k !== "personal" && areas[k][0]) take(areas[k][0]); });
   const events = (on) => { const s = new Set(); return ((cal && cal.events) || []).filter((e) => e.date === on && !e.allDay && e.start).map((e) => ({ a: mins(e.start), t: cut(clean(e.title), 50) })).filter((e) => !s.has(e.a + e.t) && s.add(e.a + e.t)).sort((a, b) => a.a - b.a).slice(0, 5); };
   const rd = mo.reading || {}, dv = rd.devotional || {};
@@ -57,6 +51,6 @@ export function build({ docs, state = {}, cmds = [], cal, now, today }) {
     reading: mo.date === today && dv.title ? { t: cut(title(clean(dv.title).replace(/^[“"]|[”"]$/g, "")), 60), ref: cut(String(dv.reference || ""), 40), pray: (rd.prayer || []).length } : null,
     evenings: Object.fromEntries(Object.entries(R.evenings || {}).map(([d, v]) => [d, v[0]])),
     areas, todo: todo.slice(0, 12), left: urgent.length,
-    days: [today, tomorrow].map((on) => ({ on, top: dayOn(on), events: events(on), due: tasks.filter((x) => x.due === on).length })),
+    days: days.map(({ on, l }) => ({ on, top: l.length ? slim(l[0], true) : null, tops: l.map((x) => slim(x, true)), events: events(on), due: tasks.filter((x) => x.due === on).length })),
   };
 }
