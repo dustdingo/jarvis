@@ -36,7 +36,6 @@ async function complete(id: unknown) {
     if (key) await setNext(key, { l: r.state.next[key].l.filter((p: any) => "note:" + p.n !== id), at: r.now });
     return { done: true };
   }
-  if (note) { if (!note[1].startsWith("day:") && !Object.hasOwn(AREAS, note[1])) throw new Error("No such priority."); await setNext(note[1], null); return { done: true }; }
   const r = await read(), x = openTasks(r).find((t: any) => t.id === id);
   if (!x) return { done: true, note: "It wasn't open any more." };
   must(await db.from("brief_cmds").insert({ kind: "complete", payload: { id, name: x.raw } }));
